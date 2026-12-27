@@ -17,6 +17,9 @@ const reportOnlyCsp = [
 ].join('; ');
 
 const securityHeaders = [
+  ...(/^[a-f0-9]{40}$/.test(process.env.RELEASE_SHA ?? '')
+    ? [{ key: 'X-Release-SHA', value: process.env.RELEASE_SHA }]
+    : []),
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
@@ -34,7 +37,10 @@ if (process.env.NEXT_PUBLIC_TEST_CATALOG === 'true') {
   if (
     process.env.VERCEL ||
     process.env.VERCEL_ENV ||
+    apiUrl.protocol !== 'http:' ||
     apiUrl.hostname !== '127.0.0.1' ||
+    !apiUrl.port || apiUrl.username || apiUrl.password ||
+    !['postgres:', 'postgresql:'].includes(dbUrl.protocol) ||
     dbUrl.pathname !== '/warkop_audit' ||
     !['127.0.0.1', 'localhost'].includes(dbUrl.hostname)
   ) {

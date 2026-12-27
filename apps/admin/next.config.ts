@@ -15,6 +15,9 @@ const reportOnlyCsp = [
 ].join('; ');
 
 const securityHeaders = [
+  ...(process.env.RELEASE_SHA && /^[a-f0-9]{40}$/.test(process.env.RELEASE_SHA)
+    ? [{ key: 'X-Release-SHA', value: process.env.RELEASE_SHA }]
+    : []),
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
   { key: 'X-Frame-Options', value: 'DENY' },

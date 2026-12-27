@@ -22,6 +22,7 @@ describe('Checkout persistence, concurrency and RLS', () => {
   const userId = `checkout-user-${suffix}`;
   const secondUserId = `checkout-other-${suffix}`;
   const tableId = `checkout-table-${suffix}`;
+  const inventoryKey = { branchId_productId: { branchId, productId } };
   let admin: PrismaClient;
   let database: DatabaseService;
   let repository: PrismaOrderingRepository;
@@ -82,6 +83,7 @@ describe('Checkout persistence, concurrency and RLS', () => {
         description: 'Integration fixture',
         price: 10000,
         publicationStatus: ProductPublicationStatus.PUBLISHED,
+        branchProducts: { create: { branchId } },
       },
     });
   });
@@ -111,6 +113,13 @@ describe('Checkout persistence, concurrency and RLS', () => {
       await admin.orderItem.deleteMany({
         where: { orderId: { in: orders.map((order) => order.id) } },
       });
+      await admin.auditLog.deleteMany({
+        where: {
+          entity: 'Order',
+          entityId: { in: orders.map((order) => order.id) },
+        },
+      });
+      await admin.branchProduct.deleteMany({ where: { branchId, productId } });
       await admin.order.deleteMany({ where: { userId: { in: owners } } });
       await admin.loyaltyTransaction.deleteMany({
         where: { userId: { in: owners } },
@@ -126,6 +135,10 @@ describe('Checkout persistence, concurrency and RLS', () => {
   });
 
   beforeEach(async () => {
+    await admin.branchProduct.update({
+      where: inventoryKey,
+      data: { stockQuantity: 1, stockUnit: 'pcs', priceOverride: null },
+    });
     await admin.user.update({
       where: { id: userId },
       data: { loyaltyPoints: 100 },
@@ -163,11 +176,115 @@ describe('Checkout persistence, concurrency and RLS', () => {
     },
   ];
 
+  const stock = async () =>
+    (
+      await admin.branchProduct.findUniqueOrThrow({ where: inventoryKey })
+    ).stockQuantity?.toNumber();
+
+  it('reserves the last unit for one order under contention', async () => {
+    const attempts = [data(), data()];
+    const results = await Promise.allSettled(
+      attempts.map((input) =>
+        asCustomer(() => repository.createOrder(input, items, {})),
+      ),
+    );
+    expect(
+      results.filter((result) => result.status === 'fulfilled'),
+    ).toHaveLength(1);
+    expect(results).toContainEqual(
+      expect.objectContaining({
+        status: 'rejected',
+        reason: expect.objectContaining({ message: 'Insufficient stock' }),
+      }),
+    );
+    expect(await stock()).toBe(0);
+  });
+
+  it('writes only one order, deduction and outbox event for concurrent identical requests', async () => {
+    const input = data();
+    const results = await Promise.allSettled(
+      [1, 2].map(() =>
+        asCustomer(() => repository.createOrder(input, items, {})),
+      ),
+    );
+    expect(
+      results.filter((result) => result.status === 'fulfilled'),
+    ).toHaveLength(1);
+    expect(results).toContainEqual(
+      expect.objectContaining({
+        status: 'rejected',
+        reason: expect.objectContaining({
+          name: 'DuplicateIdempotencyKeyError',
+        }),
+      }),
+    );
+    const order = await admin.order.findUniqueOrThrow({
+      where: { orderNumber: input.orderNumber },
+    });
+    expect(
+      await admin.outboxEvent.count({
+        where: { aggregateId: order.id, eventType: 'OrderCreated' },
+      }),
+    ).toBe(1);
+    expect(await stock()).toBe(0);
+  });
+
+  it('restores stock on failure once and flags late settlements for reconciliation', async () => {
+    const order = await asCustomer(() =>
+      repository.createOrder(data(50), items, {}),
+    );
+    for (const state of [
+      PaymentStatus.FAILED,
+      PaymentStatus.FAILED,
+      PaymentStatus.PAID,
+      PaymentStatus.PAID,
+    ]) {
+      await asSystem(() => repository.syncPaymentState(order.id, state));
+    }
+    expect(await stock()).toBe(1);
+    expect(
+      await admin.order.findUniqueOrThrow({ where: { id: order.id } }),
+    ).toMatchObject({
+      paymentStatus: PaymentStatus.FAILED,
+      status: OrderStatus.CANCELLED,
+    });
+    expect(
+      await admin.auditLog.count({
+        where: { entityId: order.id, action: 'PaymentReconciliationRequired' },
+      }),
+    ).toBe(1);
+    expect(
+      (await admin.user.findUniqueOrThrow({ where: { id: userId } }))
+        .loyaltyPoints,
+    ).toBe(100);
+  });
+
+  it('refuses stale prices under the inventory lock', async () => {
+    await admin.branchProduct.update({
+      where: inventoryKey,
+      data: { priceOverride: 11000 },
+    });
+    await expect(
+      asCustomer(() => repository.createOrder(data(), items, {})),
+    ).rejects.toThrow('Product changed');
+    expect(await stock()).toBe(1);
+  });
+
+  it('does not equate cups sold to kilograms', async () => {
+    await admin.branchProduct.update({
+      where: inventoryKey,
+      data: { stockUnit: 'kg' },
+    });
+    await asCustomer(() => repository.createOrder(data(), items, {}));
+    expect(await stock()).toBe(1);
+  });
+
   it('rejects a changed quote without writing an order or spending points', async () => {
     const input = { ...data(50), expectedTotal: 9999 };
     await expect(
       asCustomer(() => repository.createOrder(input, items, {})),
     ).rejects.toThrow('Checkout total changed');
+    expect(await stock()).toBe(1);
     expect(
       await admin.order.count({ where: { orderNumber: input.orderNumber } }),
     ).toBe(0);
@@ -178,6 +295,10 @@ describe('Checkout persistence, concurrency and RLS', () => {
   });
 
   it('allows only one concurrent redemption when the combined points exceed the balance', async () => {
+    await admin.branchProduct.update({
+      where: inventoryKey,
+      data: { stockQuantity: 2 },
+    });
     const results = await Promise.allSettled(
       [data(80), data(80)].map((input) =>
         asCustomer(() => repository.createOrder(input, items, {})),
@@ -199,6 +320,7 @@ describe('Checkout persistence, concurrency and RLS', () => {
     await asCustomer(() =>
       repository.updateOrderStatus(order.id, OrderStatus.CANCELLED),
     );
+    expect(await stock()).toBe(1);
     await expect(
       asCustomer(() =>
         repository.updateOrderStatus(order.id, OrderStatus.CONFIRMED),

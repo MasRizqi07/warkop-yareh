@@ -1,3 +1,5 @@
+import { validateAndPriceCustomizations } from '../../domain/customization-pricing';
+import { reservableUnit } from '../../domain/inventory';
 import { createHash, randomBytes } from 'node:crypto';
 import {
   BadRequestException,
@@ -19,7 +21,6 @@ import type {
   IOrderingRepository,
   OrderDetails,
   OrderItemInput,
-  ProductCustomizationDefinition,
 } from '../../domain/repositories/ordering.repository.interface';
 import { EventsGateway } from '../../../websockets/events.gateway';
 import { Order } from '../../domain/entities/order.entity';
@@ -85,18 +86,6 @@ export class OrderingService {
       );
     }
 
-    if (data.tableId) {
-      const table = await this.orderingRepo.getActiveTableForBranch(
-        data.tableId,
-        data.branchId,
-      );
-      if (!table) {
-        throw new BadRequestException(
-          'The selected table is not active at this branch',
-        );
-      }
-    }
-
     const normalizedItems = data.items.map((item) => ({
       ...item,
       notes: item.notes?.trim() || undefined,
@@ -147,6 +136,17 @@ export class OrderingService {
       }
     }
 
+    if (data.tableId) {
+      const table = await this.orderingRepo.getActiveTableForBranch(
+        data.tableId,
+        data.branchId,
+      );
+      if (!table) {
+        throw new BadRequestException(
+          'The selected table is not active at this branch',
+        );
+      }
+    }
     const productIds = [
       ...new Set(normalizedItems.map((item) => item.productId)),
     ];
@@ -166,13 +166,22 @@ export class OrderingService {
       });
     }
 
+    if (quoteOnly) {
+      const quantities = new Map<string, number>();
+      for (const { productId, quantity } of normalizedItems) {
+        quantities.set(productId, (quantities.get(productId) ?? 0) + quantity);
+      }
+      for (const product of products) {
+        reservableUnit(product, quantities.get(product.id) ?? 0);
+      }
+    }
     const orderItems: OrderItemInput[] = normalizedItems.map((item) => {
       const product = productMap.get(item.productId);
       if (!product) {
         throw new BadRequestException('Product is unavailable');
       }
 
-      const customizationPrice = this.validateAndPriceCustomizations(
+      const customizationPrice = validateAndPriceCustomizations(
         item.customizations,
         product.customizations,
       );
@@ -389,58 +398,6 @@ export class OrderingService {
       normalized[key] = value;
     }
     return normalized;
-  }
-
-  private validateAndPriceCustomizations(
-    selections: Record<string, string> | undefined,
-    definitions: ProductCustomizationDefinition[],
-  ): number {
-    if (!selections) return 0;
-
-    const definitionMap = new Map(
-      definitions.map((definition) => [
-        this.normalizeCustomizationName(definition.name),
-        definition,
-      ]),
-    );
-    let additionalPrice = 0;
-
-    for (const [name, selectedLabel] of Object.entries(selections)) {
-      const definition = definitionMap.get(
-        this.normalizeCustomizationName(name),
-      );
-      if (!definition || !Array.isArray(definition.options)) {
-        throw new BadRequestException(`Unsupported customization: ${name}`);
-      }
-
-      const option = definition.options.find(
-        (candidate): candidate is { label: string; price?: number } =>
-          typeof candidate === 'object' &&
-          candidate !== null &&
-          'label' in candidate &&
-          (candidate as { label?: unknown }).label === selectedLabel,
-      );
-      if (!option) {
-        throw new BadRequestException(
-          `Invalid option for customization: ${name}`,
-        );
-      }
-      if (
-        option.price !== undefined &&
-        (!Number.isSafeInteger(option.price) || option.price < 0)
-      ) {
-        throw new BadRequestException(
-          `Invalid price configuration for customization: ${name}`,
-        );
-      }
-      additionalPrice += option.price ?? 0;
-    }
-
-    return additionalPrice;
-  }
-
-  private normalizeCustomizationName(value: string): string {
-    return value.toLocaleLowerCase('en-US').replace(/[^a-z0-9]/g, '');
   }
 
   private createOrderNumber(): string {

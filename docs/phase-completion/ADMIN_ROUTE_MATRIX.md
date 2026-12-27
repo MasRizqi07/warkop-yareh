@@ -1,53 +1,49 @@
-# Admin Route Matrix & Operational Surface
+# Portal staf Warkop Ya'reh
 
-**Document Status:** FINAL / COMMITTED  
-**Date:** 2026-10-16  
-**Applicable Branch:** `antigravity/phase3-evidence`  
-**Monorepo Package:** `apps/admin` (Next.js 16.3.6)
+Pemetaan lokal 27 Desember 2026. [Daftar rute dan peran](../../apps/admin/src/lib/access.ts) membatasi navigasi dan akses langsung. [Pemeriksaan sesi](../../apps/admin/src/components/auth/admin-session-boundary.tsx) membaca profil saat rute berubah dan saat tab aktif kembali. Otorisasi data tetap berlaku di API.
 
----
+## Peran dan cabang
 
-## 1. Active & Retained Operational Routes
+| Grup | Peran yang diizinkan |
+| --- | --- |
+| Katalog | ADMIN, SUPERADMIN |
+| Redaksi | Katalog dan OWNER |
+| Pengelola | Redaksi dan MANAGER |
+| Kasir | Pengelola dan CASHIER |
+| Layanan | Kasir dan STAFF |
+| Staf | Layanan dan KITCHEN |
 
-| Route | Page Title / Purpose | RBAC Role | Backing API Endpoints | Automated Coverage |
-| :--- | :--- | :--- | :--- | :--- |
-| `/` | Dashboard Overview | `ADMIN`, `SUPER_ADMIN` | `GET /api/v1/analytics/overview`, `GET /api/v1/orders/recent` | `admin-operations.e2e.ts:40` |
-| `/analytics` | Financial & Sales Analytics | `ADMIN`, `SUPER_ADMIN` | `GET /api/v1/analytics/revenue`, `GET /api/v1/analytics/hourly-demand` | `admin-operations.e2e.ts:40`, `:86` |
-| `/branches` | Branch Capacity & Details | `ADMIN`, `SUPER_ADMIN` | `GET /api/v1/branches`, `PATCH /api/v1/branches/:id` | `admin-operations.e2e.ts:40`, `:204` |
-| `/inventory` | Stock Levels & Burn Rates | `ADMIN`, `SUPER_ADMIN`, `MANAGER` | `GET /api/v1/inventory`, `PATCH /api/v1/inventory/:branchId/:productId` | `admin-operations.e2e.ts:40`, `:204` |
-| `/marketing` | Marketing Drafts & Broadcasts | `ADMIN`, `SUPER_ADMIN` | `GET /api/v1/marketing`, `POST /api/v1/marketing` | `admin-operations.e2e.ts:40`, `:230` |
-| `/orders` | Order Pipeline & Audit Logs | `ADMIN`, `SUPER_ADMIN`, `CASHIER` | `GET /api/v1/orders`, `PATCH /api/v1/orders/:id/status` | `admin-operations.e2e.ts:40` |
-| `/products` | Catalog & Publication Workflow | `ADMIN`, `SUPER_ADMIN` | `GET /api/v1/products`, `PATCH /api/v1/products/:id/publish` | `admin-operations.e2e.ts:40` |
-| `/settings` | Operational Parameters & Flags | `SUPER_ADMIN` | `GET /api/v1/settings`, `PATCH /api/v1/settings` | `admin-operations.e2e.ts:40` |
-| `/shifts` | Cashier Shift History & Variance | `ADMIN`, `SUPER_ADMIN`, `MANAGER` | `GET /api/v1/shifts`, `GET /api/v1/shifts/:id/summary` | `admin-operations.e2e.ts:40`, `:86` |
-| `/users` | Staff & User Accounts | `SUPER_ADMIN` | `GET /api/v1/users`, `PATCH /api/v1/users/:id` | `admin-operations.e2e.ts:40` |
-| `/kitchen` | Kitchen Display System (KDS) | `KITCHEN`, `CASHIER`, `ADMIN` | `GET /api/v1/kitchen/orders`, `PATCH /api/v1/kitchen/orders/:id/progress` | `admin-operations.e2e.ts:40` |
-| `/pos` | Point of Sale (POS) Register | `CASHIER`, `ADMIN` | `POST /api/v1/pos/orders`, `GET /api/v1/pos/products` | `admin-operations.e2e.ts:40`, `:86` |
-| `/pos/shifts` | Shift Opening & Closing Register | `CASHIER`, `ADMIN` | `POST /api/v1/shifts/open`, `POST /api/v1/shifts/close`, `POST /api/v1/shifts/movements` | `admin-operations.e2e.ts:86`, `operations.e2e-spec.ts` |
-| `/tables` | Dining Tables & QR Codes | `ADMIN`, `SUPER_ADMIN` | `GET /api/v1/tables`, `POST /api/v1/tables/qr` | `admin-operations.e2e.ts:40` |
-| `/gallery` | Media Assets & Verification Drafts | `ADMIN`, `SUPER_ADMIN` | `GET /api/v1/gallery`, `POST /api/v1/gallery/draft` | `admin-operations.e2e.ts:243` |
-| `/site-content` | Editorial Copy & Announcement Drafts | `ADMIN`, `SUPER_ADMIN` | `GET /api/v1/content`, `POST /api/v1/content/draft` | `admin-operations.e2e.ts:243` |
-| `/login` | Administrative Authentication | Public / Anonymous | `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh` | `admin-operations.e2e.ts:10` |
+Akun CUSTOMER dan peran yang tidak dikenal tidak dapat membuka portal. Untuk operasi cabang, ADMIN dan SUPERADMIN bisa mengelola lebih dari satu cabang. Ini diperlukan untuk membandingkan harga antarcabang dan membaca penjualan gabungan. Peran lainnya, termasuk OWNER, mengikuti penugasan akun. Penugasan yang hilang atau kedaluwarsa menghentikan pemuatan lingkup cabang. Lihat [aturan API](../../apps/api/src/common/authorization/branch-access.ts) dan [cakupan klien](../../apps/admin/src/lib/operations-api.ts).
 
----
+## Rute, tindakan, dan kontrak
 
-## 2. Decommissioned / Retired Legacy Routes (Enforced 308 Redirects)
+Endpoint menggunakan awalan `/api/v1`. Setiap baris menunjukkan akses di portal. Periksa juga pengendali API saat menambah klien lain.
 
-Per Phase 2 Dead-Code Decommissioning decisions, the following legacy admin pages have been removed and redirect safely to `/`:
+| Rute | Siapa | Tindakan dan batas | Endpoint utama |
+| --- | --- | --- | --- |
+| [Masuk](../../apps/admin/src/app/login/page.tsx) | Semua, masuk khusus staf | Tujuan kembali harus cocok dengan daftar rute yang diizinkan | `auth/login`, `auth/refresh`, `auth/me`, `auth/logout` |
+| `/` | Staf | Delapan pesanan terakhir dan stok kritis di satu cabang. Pendapatan khusus pengelola saat analitik aktif | `orders`, `catalog/branch_products`, `analytics/revenue` |
+| `/orders` | Staf | Saring status di server, cari pada halaman aktif dan lanjutkan status dalam cakupan akun | `orders`, `orders/:id/status` |
+| [Dapur](../../apps/admin/src/app/kitchen/page.tsx) | Staf | Baca antrean satu cabang dan teruskan tiket hingga disajikan. Muat ulang saat koneksi kembali | `orders`, `orders/:id/status` |
+| [Meja](../../apps/admin/src/app/tables/page.tsx) | Layanan | Ganti status meja dan selesaikan panggilan di cabang aktif | `tables/branch/:id`, `tables/:id/status`, `tables/branch/:id/calls`, `tables/calls/:id/resolve` |
+| [Kasir](../../apps/admin/src/app/pos/page.tsx) | Kasir | Perlu OPERATIONS dan shift aktif untuk menerima uang tunai. Konfirmasi total sesuai isi terbaru | `orders/quote`, `orders`, `payments/cash` |
+| `/shifts` | Kasir | Buka shift saat OPERATIONS aktif. Pencatatan dan penutupan shift yang sudah berjalan tetap tersedia | `shifts/current`, `shifts`, `shifts/open`, `shifts/:id/movements`, `shifts/:id/close` |
+| `/pos/shifts` | Kasir | Alihkan ke `/shifts` | Sama dengan shift |
+| `/branches` | Staf | Redaksi dapat mengubah kapasitas. Pengelola dapat mengubah harga dan ketersediaan dalam cakupan cabang | `branches`, `branches/:id`, `catalog/branch_products`, `branches/:id/products/:productId` |
+| `/inventory` | Staf | Pengelola dapat menyesuaikan stok. Periksa versi lalu baca kembali hasil simpan | `catalog/branch_products`, `branches/:id/products/:productId` |
+| `/products` | Katalog | Produk dan variasi lintas cabang, bukti primer dan status publikasi | `admin/products`, `admin/products/:id/evidence`, `admin/products/:id/customizations`, `products/:id/publication` |
+| `/gallery` | Redaksi | Daftar editorial bersama. Perubahan menghapus centang verifikasi. Publikasi memerlukan pemeriksaan sumber dan tanggal di server | `reality/gallery`, `reality/gallery/:id` |
+| `/site-content` | Redaksi | Naskah bersama, satu versi per bagian. Penyimpanan selalu privat | `reality/site-content` |
+| `/analytics` | Pengelola | Perlu ANALYTICS. Ekspor hanya tersedia sesudah data cakupan baru termuat | `analytics/revenue`, `analytics/categories`, `analytics/customers` |
+| `/marketing` | Pengelola | Draft cabang, uji dan pengiriman sesuai kesiapan penyedia serta persetujuan. Uji lokal hanya memakai draft | `marketing/provider-status`, `marketing/campaigns`, `marketing/campaigns/:id`, `marketing/campaigns/:id/test`, `marketing/campaigns/:id/dispatch` |
+| `/users` | Pengelola | Daftar akun dalam cakupan, pencarian dan filter peran | `users` |
+| `/settings` | Pengelola | Informasi build dan tautan pengelolaan. Tanpa editor rahasia | Tidak ada endpoint pengaturan |
 
-| Retired Route | Decommissioned Date | Target Redirect | Enforcing Spec |
-| :--- | :--- | :--- | :--- |
-| `/community` | 2026-10-13 | `/` | `admin-operations.e2e.ts:77` |
-| `/crm` | 2026-10-13 | `/` | `admin-operations.e2e.ts:77` |
-| `/events` | 2026-10-13 | `/` | `admin-operations.e2e.ts:77` |
-| `/loyalty` | 2026-10-13 | `/` | `admin-operations.e2e.ts:77` |
-| `/reservations` | 2026-10-13 | `/` | `admin-operations.e2e.ts:77` |
-| `/franchise` | 2026-10-13 | `/` | `production-smoke.mjs` |
+[Konfigurasi Next](../../apps/admin/next.config.ts) mengalihkan `/community`, `/crm`, `/events/:path*`, `/loyalty` dan `/reservations` ke ringkasan secara sementara.
 
----
+## Verifikasi dan batasan
 
-## 3. Reality Verification Safeguards
-
-1. **Authentication Requirement**: All dashboard routes require valid `Bearer` access token in sessionStorage (`admin_access_token`). Unauthenticated requests are intercepted and redirected to `/login`.
-2. **Network Idle Assurance**: E2E test `admin-operations.e2e.ts:40` visits all 13 retained routes sequentially with network idle listening, asserting 0 HTTP $\ge$ 400 API responses and 0 uncaught page errors.
-3. **Database-Backed Mutations**: Shift open $\to$ cash movement $\to$ POS sale $\to$ close balance variance $\to$ reload verification is verified end-to-end against PostgreSQL `warkop_audit`.
+- [Tes rute](../../apps/admin/src/lib/access.test.ts) memeriksa daftar per peran, pengaturan fitur, tujuan login dan rute lama shift. [Tes sesi](../../apps/admin/src/lib/api.test.ts) memeriksa refresh bersamaan, pergantian akun, penolakan pelanggan dan kegagalan pencabutan sesi.
+- [Tes lingkup](../../apps/admin/src/lib/operations-api.test.ts) memeriksa penugasan cabang. [Tes browser](../../apps/web/e2e/admin-operations.e2e.ts) menggunakan akun sintetis untuk alur shift, penjualan, dapur, cabang, inventori, kampanye serta draft privat.
+- Kebijakan redaksi masih bersama. API saat ini tidak memisahkan pembuat, peninjau dan penerbit dengan akun berbeda. Persetujuan pemilik dan jejak aktor per keputusan tetap diperlukan sebelum membuka publikasi nyata.
+- Pengujian lokal tidak membuktikan bahwa penerima WhatsApp memberi izin, pembayaran eksternal siap, atau perangkat fisik di cabang telah diuji.

@@ -104,7 +104,7 @@ describe('browser-only Zustand persistence', () => {
       splitBillCount: 10,
     });
     expect(await themeMigration?.({ isDark: 'yes' }, 0)).toEqual({
-      isDark: true,
+      isDark: false,
     });
     expect(await cartMigration?.({ items: 'invalid' }, 1)).toEqual({
       items: [],

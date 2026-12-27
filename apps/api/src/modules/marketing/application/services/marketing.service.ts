@@ -11,7 +11,6 @@ import type { Queue } from 'bullmq';
 import {
   MarketingCampaignStatus,
   MarketingDeliveryStatus,
-  MembershipTier,
   NotificationType,
   OrderStatus,
   Prisma,
@@ -24,9 +23,10 @@ import {
   MARKETING_DISPATCH_QUEUE,
   type MarketingDispatchJobData,
 } from '../../marketing.constants';
-import type {
-  CreateMarketingCampaignDto,
-  UpdateMarketingCampaignDto,
+import {
+  CAMPAIGN_AUDIENCES,
+  type CreateMarketingCampaignDto,
+  type UpdateMarketingCampaignDto,
 } from '../../presentation/dtos/marketing.dto';
 
 const campaignInclude = Prisma.validator<Prisma.MarketingCampaignInclude>()({
@@ -83,12 +83,8 @@ export class MarketingService {
     actor: { id: string },
     branchId?: string,
   ) {
-    await this.assertTargetCustomer(data.targetUserId);
-    if (data.audience === 'single_customer' && !data.targetUserId) {
-      throw new BadRequestException(
-        'targetUserId is required for a single-customer campaign',
-      );
-    }
+    this.assertAudience(data);
+    await this.assertTargetCustomer(data.targetUserId, branchId);
     return this.prisma.marketingCampaign.create({
       data: {
         name: data.name.trim(),
@@ -113,6 +109,13 @@ export class MarketingService {
   ) {
     const campaign = await this.requireCampaign(id, managedBranchId);
     if (
+      data.expectedUpdatedAt &&
+      new Date(data.expectedUpdatedAt).getTime() !==
+        campaign.updatedAt.getTime()
+    ) {
+      throw new ConflictException('Campaign changed. Reload before editing.');
+    }
+    if (
       campaign.status === MarketingCampaignStatus.SENT ||
       campaign.status === MarketingCampaignStatus.DISPATCHING
     ) {
@@ -121,44 +124,62 @@ export class MarketingService {
     const effectiveAudience = data.audience ?? campaign.audience;
     const effectiveTargetUserId =
       data.targetUserId ?? campaign.targetUserId ?? undefined;
-    if (effectiveAudience === 'single_customer' && !effectiveTargetUserId) {
-      throw new BadRequestException(
-        'targetUserId is required for a single-customer campaign',
-      );
-    }
-    await this.assertTargetCustomer(effectiveTargetUserId);
-    return this.prisma.marketingCampaign.update({
-      where: { id },
-      data: {
-        ...(data.name !== undefined ? { name: data.name.trim() } : {}),
-        ...(data.objective !== undefined ? { objective: data.objective } : {}),
-        ...(data.audience !== undefined ? { audience: data.audience } : {}),
-        ...(data.targetUserId !== undefined
-          ? { targetUserId: data.targetUserId }
-          : {}),
-        ...(managedBranchId
-          ? { branchId: managedBranchId }
-          : data.branchId !== undefined
-            ? { branchId: data.branchId }
-            : {}),
-        ...(data.discountPercent !== undefined
-          ? { discountPercent: data.discountPercent }
-          : {}),
-        ...(data.expiresInHours !== undefined
-          ? { expiresInHours: data.expiresInHours }
-          : {}),
-        ...(data.message !== undefined ? { message: data.message.trim() } : {}),
-        ...(data.includeHeaderMedia !== undefined
-          ? { includeHeaderMedia: data.includeHeaderMedia }
-          : {}),
-        status: MarketingCampaignStatus.DRAFT,
-      },
-      include: campaignInclude,
+    this.assertAudience({
+      audience: effectiveAudience,
+      targetUserId: effectiveTargetUserId,
     });
+    await this.assertTargetCustomer(
+      effectiveTargetUserId,
+      managedBranchId ?? data.branchId ?? campaign.branchId ?? undefined,
+    );
+    return this.prisma.marketingCampaign
+      .update({
+        where: { id, updatedAt: campaign.updatedAt, status: campaign.status },
+        data: {
+          ...(data.name !== undefined ? { name: data.name.trim() } : {}),
+          ...(data.objective !== undefined
+            ? { objective: data.objective }
+            : {}),
+          ...(data.audience !== undefined ? { audience: data.audience } : {}),
+          ...(data.targetUserId !== undefined
+            ? { targetUserId: data.targetUserId }
+            : {}),
+          ...(managedBranchId
+            ? { branchId: managedBranchId }
+            : data.branchId !== undefined
+              ? { branchId: data.branchId }
+              : {}),
+          ...(data.discountPercent !== undefined
+            ? { discountPercent: data.discountPercent }
+            : {}),
+          ...(data.expiresInHours !== undefined
+            ? { expiresInHours: data.expiresInHours }
+            : {}),
+          ...(data.message !== undefined
+            ? { message: data.message.trim() }
+            : {}),
+          ...(data.includeHeaderMedia !== undefined
+            ? { includeHeaderMedia: data.includeHeaderMedia }
+            : {}),
+          status: MarketingCampaignStatus.DRAFT,
+        },
+        include: campaignInclude,
+      })
+      .catch((error: unknown) => {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === 'P2025'
+        )
+          throw new ConflictException(
+            'Campaign changed. Reload before editing.',
+          );
+        throw error;
+      });
   }
 
   async testCampaign(id: string, phone: string, managedBranchId?: string) {
     const campaign = await this.requireCampaign(id, managedBranchId);
+    this.assertAudience(campaign);
     const providerMessageId = await this.whatsapp.sendCampaignTemplate({
       phone,
       campaignName: campaign.name,
@@ -172,6 +193,7 @@ export class MarketingService {
   async dispatchCampaign(id: string, managedBranchId?: string) {
     this.whatsapp.assertConfigured();
     const campaign = await this.requireCampaign(id, managedBranchId);
+    this.assertAudience(campaign);
     if (campaign.status === MarketingCampaignStatus.SENT) return campaign;
     if (campaign.status === MarketingCampaignStatus.DISPATCHING) {
       await this.ensureDispatchJob(id);
@@ -181,6 +203,7 @@ export class MarketingService {
     const lock = await this.prisma.marketingCampaign.updateMany({
       where: {
         id,
+        updatedAt: campaign.updatedAt,
         status: {
           in: [MarketingCampaignStatus.DRAFT, MarketingCampaignStatus.FAILED],
         },
@@ -215,29 +238,23 @@ export class MarketingService {
 
   async processCampaign(id: string) {
     this.whatsapp.assertConfigured();
-    let campaign = await this.requireCampaign(id);
+    const campaign = await this.requireCampaign(id);
     if (campaign.status === MarketingCampaignStatus.SENT) return campaign;
     if (campaign.status !== MarketingCampaignStatus.DISPATCHING) {
-      const lock = await this.prisma.marketingCampaign.updateMany({
-        where: {
-          id,
-          status: {
-            in: [MarketingCampaignStatus.DRAFT, MarketingCampaignStatus.FAILED],
-          },
-        },
-        data: { status: MarketingCampaignStatus.DISPATCHING },
-      });
-      if (lock.count !== 1) {
-        throw new ConflictException('Campaign is not dispatchable');
-      }
-      campaign = await this.requireCampaign(id);
+      throw new ConflictException('Campaign is not dispatching');
     }
 
+    const dispatch = {
+      id,
+      updatedAt: campaign.updatedAt,
+      status: MarketingCampaignStatus.DISPATCHING,
+    };
     try {
+      this.assertAudience(campaign);
       const recipients = await this.findRecipients(campaign);
       if (recipients.length === 0) {
         return this.prisma.marketingCampaign.update({
-          where: { id },
+          where: dispatch,
           data: {
             status: MarketingCampaignStatus.FAILED,
             recipientCount: 0,
@@ -258,7 +275,7 @@ export class MarketingService {
                   channel: 'WHATSAPP',
                 },
               },
-              update: { recipient: recipient.phone, failureReason: null },
+              update: {},
               create: {
                 campaignId: id,
                 userId: recipient.id,
@@ -272,16 +289,31 @@ export class MarketingService {
       for (let offset = 0; offset < recipients.length; offset += 5) {
         await Promise.all(
           recipients.slice(offset, offset + 5).map(async (recipient) => {
-            const existing = await this.prisma.marketingDelivery.findUnique({
+            // Reserve the attempt before provider I/O. If the worker dies, the
+            // provider outcome is unknown and must be reconciled before retry.
+            const claim = await this.prisma.marketingDelivery.updateMany({
               where: {
-                campaignId_userId_channel: {
-                  campaignId: id,
-                  userId: recipient.id,
-                  channel: 'WHATSAPP',
+                campaignId: id,
+                userId: recipient.id,
+                channel: 'WHATSAPP',
+                status: MarketingDeliveryStatus.PENDING,
+                providerMessageId: null,
+                failureReason: null,
+                campaign: dispatch,
+                user: {
+                  role: Role.CUSTOMER,
+                  deletedAt: null,
+                  phone: recipient.phone,
+                  whatsAppMarketingOptInAt: { not: null },
                 },
               },
+              data: {
+                recipient: recipient.phone,
+                failureReason:
+                  'Awaiting provider confirmation. Reconcile before retry.',
+              },
             });
-            if (existing?.status === MarketingDeliveryStatus.SENT) return;
+            if (claim.count !== 1) return;
             const deliveryKey = {
               campaignId_userId_channel: {
                 campaignId: id,
@@ -289,34 +321,35 @@ export class MarketingService {
                 channel: 'WHATSAPP',
               },
             };
+            let providerMessageId: string;
             try {
-              const providerMessageId =
-                await this.whatsapp.sendCampaignTemplate({
-                  phone: recipient.phone,
-                  campaignName: campaign.name,
-                  discountPercent: campaign.discountPercent,
-                  expiresInHours: campaign.expiresInHours,
-                  includeHeaderMedia: campaign.includeHeaderMedia,
-                });
-              await this.prisma.marketingDelivery.update({
-                where: deliveryKey,
-                data: {
-                  status: MarketingDeliveryStatus.SENT,
-                  providerMessageId,
-                  failureReason: null,
-                },
+              providerMessageId = await this.whatsapp.sendCampaignTemplate({
+                phone: recipient.phone,
+                campaignName: campaign.name,
+                discountPercent: campaign.discountPercent,
+                expiresInHours: campaign.expiresInHours,
+                includeHeaderMedia: campaign.includeHeaderMedia,
               });
-            } catch (error: unknown) {
+            } catch {
               await this.prisma.marketingDelivery.update({
                 where: deliveryKey,
                 data: {
                   status: MarketingDeliveryStatus.FAILED,
-                  failureReason: this.errorMessage(error).slice(0, 500),
+                  failureReason:
+                    'Delivery not confirmed. Reconcile with provider before retry.',
                 },
               });
               return;
             }
 
+            await this.prisma.marketingDelivery.update({
+              where: deliveryKey,
+              data: {
+                status: MarketingDeliveryStatus.SENT,
+                providerMessageId,
+                failureReason: null,
+              },
+            });
             try {
               await this.prisma.notification.create({
                 data: {
@@ -346,7 +379,7 @@ export class MarketingService {
         },
       });
       return this.prisma.marketingCampaign.update({
-        where: { id },
+        where: dispatch,
         data: {
           status:
             sent === recipients.length
@@ -358,10 +391,12 @@ export class MarketingService {
         include: campaignInclude,
       });
     } catch (error: unknown) {
-      await this.prisma.marketingCampaign.update({
-        where: { id },
-        data: { status: MarketingCampaignStatus.FAILED },
-      });
+      if (error instanceof BadRequestException) {
+        await this.prisma.marketingCampaign.updateMany({
+          where: dispatch,
+          data: { status: MarketingCampaignStatus.FAILED },
+        });
+      }
       throw error;
     }
   }
@@ -395,10 +430,45 @@ export class MarketingService {
     return campaign;
   }
 
-  private async assertTargetCustomer(targetUserId?: string): Promise<void> {
+  private assertAudience({
+    audience,
+    targetUserId,
+  }: {
+    audience: string;
+    targetUserId?: string | null;
+  }) {
+    if (!CAMPAIGN_AUDIENCES.some((value) => value === audience)) {
+      throw new BadRequestException('Choose an available campaign audience');
+    }
+    if (audience === 'single_customer' && !targetUserId?.trim()) {
+      throw new BadRequestException(
+        'targetUserId is required for a single-customer campaign',
+      );
+    }
+  }
+
+  private async assertTargetCustomer(
+    targetUserId?: string,
+    branchId?: string,
+  ): Promise<void> {
     if (!targetUserId) return;
     const user = await this.prisma.user.findFirst({
-      where: { id: targetUserId, role: Role.CUSTOMER, deletedAt: null },
+      where: {
+        id: targetUserId,
+        role: Role.CUSTOMER,
+        deletedAt: null,
+        ...(branchId
+          ? {
+              orders: {
+                some: {
+                  branchId,
+                  status: OrderStatus.COMPLETED,
+                  deletedAt: null,
+                },
+              },
+            }
+          : {}),
+      },
       select: { id: true, whatsAppMarketingOptInAt: true },
     });
     if (!user) throw new NotFoundException('Target customer not found');
@@ -436,6 +506,7 @@ export class MarketingService {
         phone: { not: null },
         whatsAppMarketingOptInAt: { not: null },
         ...(campaign.targetUserId ? { id: campaign.targetUserId } : {}),
+        ...(campaign.branchId ? { orders: { some: orderScope } } : {}),
         ...(campaign.audience === 'all_active'
           ? {
               orders: {
@@ -460,18 +531,10 @@ export class MarketingService {
               ],
             }
           : {}),
-        ...(campaign.audience === 'coworking'
-          ? {
-              reservations: {
-                some: campaign.branchId ? { branchId: campaign.branchId } : {},
-              },
-            }
-          : {}),
       },
       select: {
         id: true,
         phone: true,
-        membershipTier: true,
         orders: {
           where: orderScope,
           select: { createdAt: true },
@@ -479,14 +542,13 @@ export class MarketingService {
           take: 20,
         },
       },
+      orderBy: { id: 'asc' },
       take: maximum * 4,
     });
     return users
       .filter(
         (user) =>
           campaign.audience !== 'night_owls' ||
-          user.membershipTier === MembershipTier.GOLD ||
-          user.membershipTier === MembershipTier.PLATINUM ||
           user.orders.some((order) => {
             const hour = Number(jakartaHour.format(order.createdAt));
             return hour >= 21 || hour < 5;

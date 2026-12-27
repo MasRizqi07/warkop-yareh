@@ -23,18 +23,18 @@ export {
   Sun as IconLightMode,
   ShoppingCart as IconCart,
   User as IconProfile,
-  
+
   // Product badges
-  Leaf as IconEco,           // energy_savings_leaf
-  Flame as IconTrending,     // local_fire_department
-  Sparkles as IconSpecial,   // auto_awesome
-  
+  Leaf as IconEco, // energy_savings_leaf
+  Flame as IconTrending, // local_fire_department
+  Sparkles as IconSpecial, // auto_awesome
+
   // CTA section
-  Coffee as IconCoffee,      // coffee
-  Armchair as IconSeat,      // event_seat
-  UsersRound as IconGroups,  // groups
-  Terminal as IconTerminal,  // terminal
-  
+  Coffee as IconCoffee, // coffee
+  Armchair as IconSeat, // event_seat
+  UsersRound as IconGroups, // groups
+  Terminal as IconTerminal, // terminal
+
   // Actions
   Plus as IconPlus,
   Download as IconDownload,
@@ -59,4 +59,4 @@ export {
   Clock as IconPreparing,
   XCircle as IconCancelled,
   AlertTriangle as IconCritical,
-} from 'lucide-react'
+} from 'lucide-react';

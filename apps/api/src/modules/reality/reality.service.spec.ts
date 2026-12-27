@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { DatabaseService } from '../../infrastructure/database/database.service';
 import { RealityService } from './reality.service';
+import { RealityController } from './reality.controller';
 
 describe('RealityService publication and persistence safety', () => {
   const gallery = {
@@ -33,6 +34,64 @@ describe('RealityService publication and persistence safety', () => {
       service.saveGallery({ ...draft, isVerified: true }),
     ).rejects.toThrow(BadRequestException);
     expect(gallery.create).not.toHaveBeenCalled();
+  });
+
+  it('does not expose operator evidence on the public gallery', async () => {
+    gallery.findMany.mockResolvedValue([
+      {
+        ...draft,
+        id: 'photo',
+        sourceUrl: 'private',
+        sourceType: 'PRIMARY_OPERATOR',
+      },
+    ]);
+    const { data } = await new RealityController(service).publicGallery();
+    expect(data[0]).not.toHaveProperty('sourceUrl');
+    expect(data[0]).not.toHaveProperty('sourceType');
+  });
+
+  it('continues after row 100 without dropping the lookahead asset', async () => {
+    const rows = Array.from({ length: 101 }, (_, i) => ({ id: String(i) }));
+    gallery.findMany
+      .mockResolvedValueOnce(rows)
+      .mockResolvedValueOnce(rows.slice(100));
+    const controller = new RealityController(service);
+    const first = await controller.gallery();
+    expect(first.data).toHaveLength(100);
+    expect(first.nextCursor).toBe('99');
+    expect(await controller.gallery('99')).toEqual({
+      data: [{ id: '100' }],
+      nextCursor: null,
+    });
+    expect(gallery.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cursor: { id: '99' }, skip: 1, take: 101 }),
+    );
+  });
+
+  it('allows evidence exactly 90 days old and rejects older verification', async () => {
+    const now = Date.parse('2026-12-23T12:00:00Z');
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const evidence = {
+        ...draft,
+        isVerified: true,
+        provenance: 'VERIFIED_VENUE_PHOTO',
+        sourceUrl: 'https://example.test/source',
+        sourceType: 'PRIMARY_OPERATOR' as const,
+        capturedAt: '2026-08-01',
+        lastVerifiedAt: new Date(now - 90 * 86400000).toISOString(),
+      };
+      await service.saveGallery(evidence);
+      expect(gallery.create).toHaveBeenCalledTimes(1);
+      await expect(
+        service.saveGallery({
+          ...evidence,
+          lastVerifiedAt: new Date(now - 90 * 86400000 - 1).toISOString(),
+        }),
+      ).rejects.toThrow(BadRequestException);
+    } finally {
+      clock.mockRestore();
+    }
   });
   it('requires primary evidence and dated verification for a real venue photo', async () => {
     await expect(
@@ -87,7 +146,7 @@ describe('RealityService publication and persistence safety', () => {
       expect.objectContaining({
         where: expect.objectContaining({
           sourceUrl: { not: null },
-          capturedAt: { not: null },
+          capturedAt: { not: null, lte: expect.any(Date) },
           lastVerifiedAt: expect.objectContaining({
             gte: expect.any(Date),
             lte: expect.any(Date),

@@ -16,7 +16,7 @@ on:
 jobs:
   ci:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:16
@@ -42,16 +42,7 @@ jobs:
       MIDTRANS_SERVER_KEY: ci-placeholder-midtrans-key
       NEXT_PUBLIC_API_URL: http://127.0.0.1:4006/api/v1
       NEXT_PUBLIC_WS_URL: http://127.0.0.1:4006
-      NEXT_PUBLIC_TEST_CATALOG: 'true'
-      # Only the disposable CI fixture enables ordering; production defaults remain off.
-      PUBLIC_ORDERING: 'true'
-      NEXT_PUBLIC_PUBLIC_ORDERING: 'true'
-      ONLINE_PAYMENT: 'true'
-      QR_ORDERING: 'true'
-      TABLE_ORDERING: 'true'
-      NEXT_PUBLIC_QR_ORDERING: 'true'
-      NEXT_PUBLIC_TABLE_ORDERING: 'true'
-      NEXT_PUBLIC_OPERATIONS: 'true'
+      RELEASE_SHA: ${{ github.sha }}
 
     steps:
       - name: Checkout
@@ -67,7 +58,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version-file: .node-version
           cache: 'pnpm'
 
       - name: Install dependencies
@@ -90,7 +81,9 @@ jobs:
         run: pnpm --filter @warkop-yareh/database run db:generate
 
       - name: Migrate isolated integration database
-        run: pnpm --filter @warkop-yareh/database run db:migrate:deploy
+        run: |
+          node scripts/validate-database-target.mjs integration
+          pnpm --filter @warkop-yareh/database run db:migrate:deploy
 
       - name: Typecheck
         run: pnpm turbo run typecheck
@@ -98,8 +91,45 @@ jobs:
       - name: Lint
         run: pnpm turbo run lint -- --max-warnings=0
 
-      - name: Build
-        run: pnpm turbo run build
+      - name: Boot the API image against the disposable services
+        run: |
+          set -euo pipefail
+          docker build -t "warkop-api:$RELEASE_SHA" -f apps/api/Dockerfile .
+          container=$(docker run --detach --network host \
+            -e PORT=4006 -e RELEASE_SHA -e DATABASE_URL -e REDIS_URL \
+            -e JWT_SECRET="$(openssl rand -hex 32)" -e JWT_REFRESH_SECRET="$(openssl rand -hex 32)" \
+            -e MIDTRANS_SERVER_KEY=ci-local-only -e MIDTRANS_CLIENT_KEY=ci-local-only -e MIDTRANS_IS_PRODUCTION=false \
+            -e SENDGRID_API_KEY=ci-local-only -e SENDGRID_FROM_EMAIL=ci@warkop.invalid \
+            -e WHATSAPP_ACCESS_TOKEN=ci-local-only -e WHATSAPP_PHONE_NUMBER_ID=ci-local-only \
+            -e WHATSAPP_API_VERSION=v1.0 -e WHATSAPP_CAMPAIGN_TEMPLATE_NAME=ci -e WHATSAPP_LANGUAGE_CODE=id \
+            -e FRONTEND_URL=https://web.warkop.invalid -e ADMIN_URL=https://admin.warkop.invalid \
+            "warkop-api:$RELEASE_SHA")
+          trap 'docker rm -f "$container"' EXIT
+          curl --retry 20 --retry-delay 2 --retry-connrefused --max-time 5 --fail --silent --show-error \
+            http://127.0.0.1:4006/health/live > /dev/null
+          node --input-type=module <<'NODE'
+          import { verifyResponse } from './scripts/verify-deployment.mjs';
+          for (const path of ['/health/live', '/health']) {
+            const url = 'http://127.0.0.1:4006' + path;
+            const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(10000) });
+            await verifyResponse({ service: 'api', url, sha: process.env.RELEASE_SHA }, response);
+            console.log('PASS', path, process.env.RELEASE_SHA);
+          }
+          NODE
+
+      - name: Install test browsers
+        run: pnpm exec playwright install --with-deps chromium webkit
+
+      - name: Build and test the public profile with every capability off
+        run: |
+          node scripts/profile.mjs public build
+          node scripts/profile.mjs public unit
+          node scripts/profile.mjs public test
+
+      - name: Build the isolated commerce profile
+        run: |
+          node scripts/profile.mjs fixture build
+          node scripts/profile.mjs fixture unit
 
       # api#test depends on the uncached, serial checkout and operations
       # persistence suites in turbo.json.
@@ -107,17 +137,18 @@ jobs:
         run: pnpm turbo run test
         env:
           NODE_ENV: test
+          OPERATIONS: 'true'
+          ANALYTICS: 'true'
 
       - name: API application E2E
         run: pnpm --filter @warkop-yareh/api run test:e2e
         env:
           NODE_ENV: test
-
-      - name: Install Chromium for checkout and auth E2E
-        run: pnpm exec playwright install --with-deps chromium
+          OPERATIONS: 'true'
+          ANALYTICS: 'true'
 
       - name: Browser checkout, authentication, and admin persistence E2E
-        run: pnpm test:e2e
+        run: node scripts/profile.mjs fixture test
 
       - name: Upload browser test evidence
         if: always()
@@ -125,7 +156,7 @@ jobs:
         with:
           name: browser-e2e-evidence
           path: |
-            test-results/browser
-            test-results/playwright-report
-            test-results/playwright-results.json
+            test-results/public
+            test-results/fixture
+          retention-days: 7
           if-no-files-found: warn

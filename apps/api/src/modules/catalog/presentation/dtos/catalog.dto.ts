@@ -21,7 +21,16 @@ import {
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ProductPublicationStatus, SourceType } from '@warkop-yareh/database';
 
-export class ProductPublicationDto {
+class ProductRevisionDto {
+  @ApiPropertyOptional({
+    description: 'Last product revision loaded by the editor',
+  })
+  @IsOptional()
+  @IsDateString()
+  expectedUpdatedAt?: string;
+}
+
+export class ProductPublicationDto extends ProductRevisionDto {
   @ApiProperty({ enum: ProductPublicationStatus })
   @IsEnum(ProductPublicationStatus)
   status!: ProductPublicationStatus;
@@ -44,7 +53,7 @@ export class CreateCategoryDto {
   name!: string;
 }
 
-export class MenuEvidenceDto {
+export class MenuEvidenceDto extends ProductRevisionDto {
   @ApiProperty({
     enum: [SourceType.PRIMARY_OPERATOR, SourceType.DIRECT_PHYSICAL_AUDIT],
   })
@@ -105,7 +114,7 @@ export class CustomizationGroupDto {
   options!: CustomizationOptionDto[];
 }
 
-export class ReplaceCustomizationsDto {
+export class ReplaceCustomizationsDto extends ProductRevisionDto {
   @ApiProperty({ type: [CustomizationGroupDto] })
   @IsArray()
   @ArrayMaxSize(20)
@@ -149,7 +158,7 @@ export class CreateProductDto {
   image?: string;
 }
 
-export class UpdateProductDto {
+export class UpdateProductDto extends ProductRevisionDto {
   @ApiPropertyOptional()
   @IsString()
   @IsOptional()
@@ -191,6 +200,11 @@ export class ToggleAvailabilityDto {
 }
 
 export class UpdateBranchProductDto {
+  @ApiPropertyOptional({ nullable: true, type: String, format: 'date-time' })
+  @IsOptional()
+  @IsDateString()
+  expectedInventoryUpdatedAt?: string | null;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsBoolean()

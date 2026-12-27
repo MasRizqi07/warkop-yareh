@@ -2,11 +2,6 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import MarketingLayout from './layout';
 
-vi.mock('@warkop-yareh/ui', () => ({
-  ScrollProgress: () => <div data-testid="scroll-progress" />,
-  ScrollToTop: () => <div data-testid="scroll-to-top" />,
-}));
-
 vi.mock('@/components/layout/footer', () => ({
   Footer: () => <footer>Footer</footer>,
 }));
@@ -14,7 +9,7 @@ vi.mock('@/components/layout/footer', () => ({
 describe('MarketingLayout', () => {
   afterEach(cleanup);
 
-  it('renders marketing content, scroll progress, and footer', () => {
+  it('exposes the skip target, marketing content and footer', () => {
     render(
       <MarketingLayout>
         <p>Marketing content</p>
@@ -22,7 +17,7 @@ describe('MarketingLayout', () => {
     );
 
     expect(screen.getByText('Marketing content')).toBeDefined();
-    expect(screen.getByTestId('scroll-progress')).toBeDefined();
+    expect(screen.getByRole('main').id).toBe('main-content');
     expect(screen.getByText('Footer')).toBeDefined();
   });
 });

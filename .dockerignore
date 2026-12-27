@@ -11,6 +11,8 @@ dist
 coverage
 **/coverage
 test-results
+docs/screenshots
+**/*.tsbuildinfo
 *.log
 .env
 .env.*

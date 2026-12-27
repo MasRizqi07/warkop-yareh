@@ -37,6 +37,10 @@ try {
       if (route === '/gallery') {
         await page.getByText('Memuat dokumentasi…').waitFor({ state: 'hidden', timeout: 12_000 }).catch(() => undefined);
       }
+      if (route === '/menu') {
+        await page.getByTestId('published-menu').or(page.getByRole('heading', { name: /Menu .* belum diterbitkan/i }))
+          .first().waitFor({ timeout: 12_000 }).catch(() => undefined);
+      }
       if (row.http !== 200 || new URL(page.url()).origin !== new URL(webUrl).origin) { row.runtime = 'FAIL'; issue(route, 'runtime', `HTTP ${row.http} or unexpected redirect`); }
       const content = await page.locator('body').innerText();
       if (route === '/gallery' && content.includes('Dokumentasi belum dapat dimuat.')) {
@@ -62,7 +66,7 @@ try {
         if (!business || (jetis && business.telephone) || business.address?.postalCode !== (jetis ? '60243' : '60239')) { row.seo = 'FAIL'; issue(route, 'structured-data', 'Missing or incorrect outlet schema'); }
       }
       if (route === '/menu' && /Browser Test Latte|browser-coffee|Katalog Pengujian/i.test(content)) { row.truth = 'FAIL'; issue(route, 'fixture-contamination', 'Public menu exposes isolated checkout fixture products'); }
-      if (route === '/menu' && !content.includes('Pemesanan Langsung di Outlet') && !(await page.getByTestId('published-menu').count())) { row.truth = 'FAIL'; issue(route, 'menu-state', 'Neither truthful empty state nor published products rendered'); }
+      if (route === '/menu' && !/Menu .* belum diterbitkan/i.test(content) && !(await page.getByTestId('published-menu').isVisible())) { row.truth = 'FAIL'; issue(route, 'menu-state', 'Neither truthful empty state nor published products rendered'); }
       if (route === '/gallery' && /suasana nyata|kurasi suasana riil|Mie instan|Konter Barista/i.test(content)) { row.truth = 'FAIL'; issue(route, 'gallery', 'Unverified gallery scene claims'); }
       const mapLinks = await page.locator('a[href*="maps.google"], a[href*="google.com/maps"]').evaluateAll((links) => links.map((link) => ({ href: link.href, rel: link.rel, target: link.target })));
       for (const link of mapLinks) {

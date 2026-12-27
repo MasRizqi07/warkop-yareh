@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { customer } from '@/lib/feature-flags';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -188,7 +189,7 @@ export default function OrderTrackingPage() {
                     <p className="mt-2 text-sm text-text-muted">{paymentFeedback.detail}</p>
                   </div>
                 </div>
-                {paymentFeedback.canInitializePayment && (
+                {customer.checkout && paymentFeedback.canInitializePayment && (
                   <div className="mt-4">
                     <Button disabled={payment.isPending} onClick={() => payment.mutate()}>
                       {payment.isPending ? 'Menyiapkan pembayaran...' : `Bayar ${rupiah(order.total)}`}

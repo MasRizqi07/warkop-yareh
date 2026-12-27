@@ -45,7 +45,11 @@ export class PaymentController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: CreateSnapPaymentDto,
   ) {
-    if (!isFeatureEnabled('ONLINE_PAYMENT', process.env)) {
+    if (
+      !isFeatureEnabled('ONLINE_PAYMENT', process.env) ||
+      (user.role === Role.CUSTOMER &&
+        !isFeatureEnabled('PUBLIC_ORDERING', process.env))
+    ) {
       throw new ForbiddenException('Online payment is not available');
     }
     const order = await this.orderingService.getOrder(body.orderId);

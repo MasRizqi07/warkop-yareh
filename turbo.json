@@ -3,8 +3,16 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "passThroughEnv": ["DATABASE_URL", "VERCEL", "VERCEL_ENV"],
-      "env": ["NEXT_PUBLIC_API_URL", "NEXT_PUBLIC_WS_URL", "NEXT_PUBLIC_SITE_URL", "NEXT_PUBLIC_TEST_CATALOG"],
+      "passThroughEnv": ["DATABASE_URL"],
+      "env": [
+        "VERCEL", "VERCEL_ENV", "RELEASE_SHA",
+        "NEXT_PUBLIC_API_URL", "NEXT_PUBLIC_WS_URL", "NEXT_PUBLIC_SITE_URL",
+        "NEXT_PUBLIC_TEST_CATALOG", "NEXT_PUBLIC_PUBLIC_ORDERING", "NEXT_PUBLIC_ONLINE_PAYMENT",
+        "NEXT_PUBLIC_QR_ORDERING", "NEXT_PUBLIC_TABLE_ORDERING", "NEXT_PUBLIC_OPERATIONS",
+        "NEXT_PUBLIC_ANALYTICS", "NEXT_PUBLIC_ADMIN_URL", "NEXT_PUBLIC_GOOGLE_LOGIN",
+        "NEXT_PUBLIC_CONTACT_EMAIL", "NEXT_PUBLIC_CONTACT_PHONE", "NEXT_PUBLIC_WHATSAPP_NUMBER",
+        "NEXT_PUBLIC_INSTAGRAM_URL", "NEXT_PUBLIC_TIKTOK_URL", "NEXT_PUBLIC_TWITTER_URL", "NEXT_PUBLIC_YOUTUBE_URL"
+      ],
       "outputs": [".next/**", "!.next/cache/**", "dist/**"]
     },
     "lint": {
@@ -22,9 +30,13 @@
     },
     "@warkop-yareh/api#test": {
       "dependsOn": ["^build", "test:persistence"],
+      "cache": false,
       "outputs": [],
       "passThroughEnv": [
         "DATABASE_URL",
+        "REDIS_URL",
+        "OPERATIONS",
+        "ANALYTICS",
         "JWT_SECRET",
         "JWT_REFRESH_SECRET",
         "MIDTRANS_SERVER_KEY",
@@ -33,11 +45,12 @@
     },
     "test:persistence": {
       "cache": false,
-      "passThroughEnv": ["DATABASE_URL"]
+      "passThroughEnv": ["DATABASE_URL", "REDIS_URL", "OPERATIONS", "ANALYTICS"]
     },
     "test": {
       "dependsOn": ["^build"],
       "outputs": [],
+      "env": ["NEXT_PUBLIC_*"],
       "passThroughEnv": [
         "DATABASE_URL",
         "JWT_SECRET",

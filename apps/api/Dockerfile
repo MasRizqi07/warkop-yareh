@@ -21,6 +21,10 @@ RUN pnpm install --frozen-lockfile
 # Copy application code
 COPY . .
 
+# Node cannot execute TypeScript from a deployed workspace under node_modules.
+RUN pnpm --filter @warkop-yareh/types exec tsc index.ts --target es2022 --module commonjs --skipLibCheck --outDir dist \
+    && cd packages/types && npm pkg set main=./dist/index.js
+
 # Generate Prisma client
 RUN pnpm --filter @warkop-yareh/database db:generate
 
@@ -61,6 +65,8 @@ RUN adduser --system --uid 1001 nestjs
 COPY --from=installer --chown=nestjs:nodejs /prod/api ./
 
 USER nestjs
+
+RUN node -e "require('@warkop-yareh/types'); require('@warkop-yareh/database')"
 
 EXPOSE 4000
 

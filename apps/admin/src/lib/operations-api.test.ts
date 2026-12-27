@@ -34,7 +34,10 @@ const branches: BranchRecord[] = [
   },
 ];
 
-const user = (role: string, branchId: string | null = 'branch-a'): AdminUser => ({
+const user = (
+  role: string,
+  branchId: string | null = 'branch-a'
+): AdminUser => ({
   id: `${role.toLowerCase()}-1`,
   name: role,
   email: `${role.toLowerCase()}@example.com`,
@@ -73,9 +76,9 @@ describe('resolveOperationalBranchScope', () => {
   });
 
   it('rejects missing or stale branch assignments for scoped roles', () => {
-    expect(() => resolveOperationalBranchScope(user('OWNER', null), branches)).toThrow(
-      'needs a branch assignment'
-    );
+    expect(() =>
+      resolveOperationalBranchScope(user('OWNER', null), branches)
+    ).toThrow('needs a branch assignment');
     expect(() =>
       resolveOperationalBranchScope(user('OWNER', 'missing'), branches)
     ).toThrow('assigned branch is no longer available');

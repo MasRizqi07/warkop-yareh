@@ -259,7 +259,7 @@
 
   --font-heading: var(--font-heading-google), system-ui, sans-serif;
   --font-body: var(--font-body-google), system-ui, sans-serif;
-  --font-mono: var(--font-mono-google), monospace;
+  --font-mono: var(--font-mono-google, ui-monospace), monospace;
   --font-display-lg: var(--font-heading-google), system-ui, sans-serif;
   --font-headline-lg: var(--font-heading-google), system-ui, sans-serif;
   --font-headline-md: var(--font-heading-google), system-ui, sans-serif;

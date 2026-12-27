@@ -25,6 +25,7 @@ interface CreateBranchInput {
 }
 
 interface UpdateBranchInput extends Partial<CreateBranchInput> {
+  expectedCapacity?: number | null;
   isActive?: boolean;
 }
 
@@ -146,11 +147,21 @@ export class BranchService {
     if (Object.keys(update).length === 0) {
       throw new BadRequestException('At least one branch field is required');
     }
-    return this.prisma.branch.update({
-      where: { id },
-      data: update,
-      select: publicBranchSelect,
-    });
+    try {
+      return await this.prisma.branch.update({
+        where: { id, deletedAt: null, capacity: data.expectedCapacity },
+        data: update,
+        select: publicBranchSelect,
+      });
+    } catch (error: unknown) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2025'
+      ) {
+        throw new ConflictException('Branch changed. Reload before editing.');
+      }
+      throw error;
+    }
   }
 
   private assertHours(value: string, field: string): void {

@@ -13,7 +13,7 @@ export const GALLERY_FRESHNESS_DAYS = 90;
 export class RealityService {
   constructor(private readonly prisma: DatabaseService) {}
 
-  listGallery(publicOnly = false) {
+  listGallery(publicOnly = false, cursor?: string) {
     return this.prisma.galleryAsset.findMany({
       where: publicOnly
         ? {
@@ -23,15 +23,23 @@ export class RealityService {
             },
             sourceType: { in: ['PRIMARY_OPERATOR', 'DIRECT_PHYSICAL_AUDIT'] },
             sourceUrl: { not: null },
-            capturedAt: { not: null },
+            capturedAt: { not: null, lte: new Date() },
+            OR: [
+              { provenance: 'VERIFIED_VENUE_PHOTO' },
+              {
+                provenance: 'VERIFIED_BRANCH_PHOTO',
+                branchId: { in: ['jetis-kulon', 'prapen'] },
+              },
+            ],
             lastVerifiedAt: {
               gte: new Date(Date.now() - GALLERY_FRESHNESS_DAYS * 86_400_000),
               lte: new Date(),
             },
           }
         : {},
-      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
-      take: 100,
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }, { id: 'asc' }],
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      take: publicOnly ? 100 : 101,
     });
   }
 
@@ -53,7 +61,9 @@ export class RealityService {
         dto.provenance,
       ) ||
         !dto.sourceUrl ||
-        !dto.sourceType ||
+        !['PRIMARY_OPERATOR', 'DIRECT_PHYSICAL_AUDIT'].includes(
+          dto.sourceType ?? '',
+        ) ||
         !capturedAt ||
         !lastVerifiedAt ||
         capturedAt > lastVerifiedAt ||

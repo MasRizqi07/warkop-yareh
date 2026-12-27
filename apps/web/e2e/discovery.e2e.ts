@@ -7,7 +7,7 @@ const prapen = 'Jl. Raya Prapen No.39, Prapen, Kec. Tenggilis Mejoyo, Surabaya, 
 test('public discovery has two verified 24-hour outlets', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: "Warkop Ya'reh" })).toBeVisible();
-  await expect(page.getByText('Buka 24 Jam di Surabaya (Jetis Kulon & Prapen)')).toBeVisible();
+  await expect(page.getByText('Buka 24 jam', { exact: true }).first()).toBeVisible();
   await page.goto('/outlets');
   await expect(page.getByRole('heading', { level: 1, name: "Outlet Warkop Ya'reh" })).toBeVisible();
   await expect(page.getByText(jetis).first()).toBeVisible();
@@ -31,7 +31,7 @@ test('outlet details expose exact address, Plus Code and only verified phone', a
 test('empty verified branch menu and published isolated fixture are distinct', async ({ page }) => {
   await page.goto('/menu');
   await page.getByRole('button', { name: "WARKOP YA'REH (24 Jam)", exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Menu Lengkap Sedang Diverifikasi Langsung' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Menu .* belum diterbitkan/i })).toBeVisible();
   await expect(page.locator('[data-testid="published-menu"]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Browser Test Cafe (24 Jam)' }).click();
   await expect(page.getByRole('heading', { name: 'Browser Test Latte' })).toBeVisible();

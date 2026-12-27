@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CountUp } from '@warkop-yareh/ui';
 import {
   Activity,
   BarChart3,
@@ -49,7 +48,7 @@ async function fetchSnapshot(branchId?: string): Promise<AnalyticsSnapshot> {
 
 function csvCell(value: string | number): string {
   const text = String(value);
-  const spreadsheetSafe = /^[=+\-@]/.test(text) ? `'${text}` : text;
+  const spreadsheetSafe = /^\s*[=+\-@]/.test(text) ? `'${text}` : text;
   return `"${spreadsheetSafe.replaceAll('"', '""')}"`;
 }
 
@@ -88,6 +87,7 @@ export default function ExecutiveOperationsAnalyticsPage() {
     async (branchId: string) => {
       const currentRequest = ++requestId.current;
       setLoading(true);
+      setLoadedAt(null);
       setError(null);
       try {
         const snapshot = await fetchSnapshot(branchId || undefined);
@@ -160,9 +160,9 @@ export default function ExecutiveOperationsAnalyticsPage() {
     () => categories.reduce((sum, item) => sum + item.unitsSold, 0),
     [categories]
   );
-  const maximumCategoryRevenue = Math.max(
-    1,
-    ...categories.map((item) => item.revenue)
+  const categoryRevenue = categories.reduce(
+    (sum, item) => sum + item.revenue,
+    0
   );
 
   const exportJson = () => {
@@ -202,7 +202,7 @@ export default function ExecutiveOperationsAnalyticsPage() {
 
   if (!loading && canViewAnalytics === false) {
     return (
-      <main className="min-h-screen bg-canvas-obsidian px-4 py-8 text-text-primary sm:px-6 lg:px-8">
+      <div className="px-4 py-8 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-3xl rounded-2xl border border-error/40 bg-error-container p-6 text-on-error-container">
           <Activity className="h-6 w-6" />
           <h1 className="mt-4 text-2xl font-bold">Analytics access denied</h1>
@@ -211,32 +211,27 @@ export default function ExecutiveOperationsAnalyticsPage() {
             role.
           </p>
         </div>
-      </main>
+      </div>
     );
   }
 
   return (
-    <main className="min-h-screen bg-canvas-obsidian px-4 py-8 text-text-primary sm:px-6 lg:px-8">
+    <div className="px-4 py-8 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-7xl space-y-7">
         <header className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <p className="flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-accent-amber">
-              <Activity className="h-4 w-4" /> Operations / Analytics
-            </p>
-            <h1 className="mt-2 text-3xl font-bold">
-              Revenue &amp; Category Performance
-            </h1>
+            <h1 className="mt-2 text-3xl font-bold">Penjualan per cabang</h1>
             <p className="mt-2 max-w-3xl text-sm text-text-muted">
-              Angka dihitung dari order berstatus COMPLETED yang tersimpan.
-              Cakupan waktu saat ini adalah sepanjang riwayat data, bukan feed
-              real-time.
+              Seluruh riwayat pesanan selesai (COMPLETED). Pendapatan memakai
+              total akhir pesanan. Nilai kategori dihitung dari harga item
+              sehingga jumlahnya bisa berbeda.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={exportCsv}
-              disabled={loading || categories.length === 0}
+              disabled={loading || !loadedAt || categories.length === 0}
               className="inline-flex items-center gap-2 rounded-xl border border-border-subtle bg-surface-card px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Download className="h-4 w-4" /> CSV kategori
@@ -251,7 +246,11 @@ export default function ExecutiveOperationsAnalyticsPage() {
             </button>
             <button
               type="button"
-              onClick={() => void loadSnapshot(selectedBranchId)}
+              onClick={() =>
+                canViewAnalytics === null
+                  ? window.location.reload()
+                  : void loadSnapshot(selectedBranchId)
+              }
               disabled={loading}
               className="primary-cta-motion inline-flex items-center gap-2 rounded-xl bg-brand-coffee px-4 py-2 text-sm font-semibold text-on-primary disabled:cursor-not-allowed disabled:opacity-60"
             >
@@ -264,7 +263,7 @@ export default function ExecutiveOperationsAnalyticsPage() {
         </header>
 
         <section className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-surface-card p-4 sm:flex-row sm:items-center sm:justify-between">
-          <label className="flex items-center gap-3 text-sm font-medium">
+          <label className="flex flex-wrap items-center gap-3 text-sm font-medium">
             <Store className="h-4 w-4 text-accent-amber" />
             <span>Cakupan cabang</span>
             <select
@@ -291,7 +290,7 @@ export default function ExecutiveOperationsAnalyticsPage() {
             {loading
               ? 'Mengambil snapshot…'
               : loadedAt
-                ? `Dimuat ${loadedAt.toLocaleString('id-ID')}`
+                ? `Dimuat ${loadedAt.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB`
                 : 'Belum ada snapshot'}
           </p>
         </section>
@@ -305,114 +304,119 @@ export default function ExecutiveOperationsAnalyticsPage() {
           </div>
         )}
 
-        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <MetricCard
-            icon={WalletCards}
-            label="Pendapatan selesai"
-            value={revenue.totalRevenue}
-            prefix="Rp "
-            supporting={rupiah(revenue.totalRevenue)}
-            loading={loading}
-          />
-          <MetricCard
-            icon={ReceiptText}
-            label="Order selesai"
-            value={revenue.orderCount}
-            supporting="Transaksi berstatus COMPLETED"
-            loading={loading}
-          />
-          <MetricCard
-            icon={BarChart3}
-            label="Rata-rata nilai order"
-            value={revenue.averageOrderValue}
-            prefix="Rp "
-            supporting={rupiah(revenue.averageOrderValue)}
-            loading={loading}
-          />
-          <MetricCard
-            icon={Users}
-            label="Akun pelanggan"
-            value={customerCount}
-            supporting={`Dalam cakupan ${selectedBranchName}`}
-            loading={loading}
-          />
-        </section>
+        {loadedAt && !error && !loading && (
+          <>
+            <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <MetricCard
+                icon={WalletCards}
+                label="Pendapatan selesai"
+                value={revenue.totalRevenue}
+                prefix="Rp "
+                supporting={rupiah(revenue.totalRevenue)}
+                loading={loading}
+              />
+              <MetricCard
+                icon={ReceiptText}
+                label="Order selesai"
+                value={revenue.orderCount}
+                supporting="Transaksi berstatus COMPLETED"
+                loading={loading}
+              />
+              <MetricCard
+                icon={BarChart3}
+                label="Rata-rata nilai order"
+                value={revenue.averageOrderValue}
+                prefix="Rp "
+                supporting={rupiah(revenue.averageOrderValue)}
+                loading={loading}
+              />
+              <MetricCard
+                icon={Users}
+                label="Akun pelanggan"
+                value={customerCount}
+                supporting={`Dalam cakupan ${selectedBranchName}`}
+                loading={loading}
+              />
+            </section>
 
-        <section className="overflow-hidden rounded-2xl border border-border-subtle bg-surface-card">
-          <div className="flex flex-col gap-2 border-b border-border-subtle p-5 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <p className="font-mono text-xs uppercase tracking-widest text-accent-amber">
-                Persisted order items
-              </p>
-              <h2 className="mt-1 text-xl font-semibold">Kinerja kategori</h2>
-            </div>
-            <p className="text-sm text-text-muted">
-              {totalUnits.toLocaleString('id-ID')} unit pada {categories.length}{' '}
-              kategori
-            </p>
-          </div>
+            <section className="overflow-hidden rounded-2xl border border-border-subtle bg-surface-card">
+              <div className="flex flex-col gap-2 border-b border-border-subtle p-5 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                  <h2 className="mt-1 text-xl font-semibold">
+                    Kinerja kategori
+                  </h2>
+                </div>
+                <p className="text-sm text-text-muted">
+                  {totalUnits.toLocaleString('id-ID')} unit pada{' '}
+                  {categories.length} kategori
+                </p>
+              </div>
 
-          {loading ? (
-            <div
-              className="p-8 text-center text-sm text-text-muted"
-              role="status"
-            >
-              Menghitung data kategori…
-            </div>
-          ) : categories.length === 0 ? (
-            <div className="p-8 text-center">
-              <PackageCheck className="mx-auto h-9 w-9 text-text-muted" />
-              <p className="mt-3 text-sm text-text-muted">
-                Belum ada item dari order selesai untuk cakupan ini.
-              </p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-sm">
-                <thead className="bg-surface-secondary text-xs uppercase tracking-wider text-text-muted">
-                  <tr>
-                    <th className="px-5 py-3 font-medium">Kategori</th>
-                    <th className="px-5 py-3 text-right font-medium">Unit</th>
-                    <th className="px-5 py-3 text-right font-medium">
-                      Pendapatan
-                    </th>
-                    <th className="px-5 py-3 font-medium">Proporsi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border-subtle">
-                  {categories.map((item) => (
-                    <tr key={item.category}>
-                      <td className="px-5 py-4 font-semibold">
-                        {item.category}
-                      </td>
-                      <td className="px-5 py-4 text-right font-mono">
-                        {item.unitsSold.toLocaleString('id-ID')}
-                      </td>
-                      <td className="px-5 py-4 text-right font-mono text-accent-amber">
-                        {rupiah(item.revenue)}
-                      </td>
-                      <td className="w-56 px-5 py-4">
-                        <div className="h-2 overflow-hidden rounded-full bg-surface-secondary">
-                          <div
-                            className="h-full rounded-full bg-accent-amber"
-                            style={{
-                              width: `${Math.max(
-                                2,
-                                (item.revenue / maximumCategoryRevenue) * 100
-                              )}%`,
-                            }}
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+              {loading ? (
+                <div
+                  className="p-8 text-center text-sm text-text-muted"
+                  role="status"
+                >
+                  Menghitung data kategori…
+                </div>
+              ) : categories.length === 0 ? (
+                <div className="p-8 text-center">
+                  <PackageCheck className="mx-auto h-9 w-9 text-text-muted" />
+                  <p className="mt-3 text-sm text-text-muted">
+                    Belum ada item dari order selesai untuk cakupan ini.
+                  </p>
+                </div>
+              ) : (
+                <div
+                  className="overflow-x-auto"
+                  role="region"
+                  aria-label="Kinerja kategori"
+                  tabIndex={0}
+                >
+                  <table className="w-full min-w-[640px] text-left text-sm">
+                    <thead className="bg-surface-secondary text-xs uppercase tracking-wider text-text-muted">
+                      <tr>
+                        <th className="px-5 py-3 font-medium">Kategori</th>
+                        <th className="px-5 py-3 text-right font-medium">
+                          Unit
+                        </th>
+                        <th className="px-5 py-3 text-right font-medium">
+                          Pendapatan
+                        </th>
+                        <th className="px-5 py-3 font-medium">Proporsi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border-subtle">
+                      {categories.map((item) => (
+                        <tr key={item.category}>
+                          <td className="px-5 py-4 font-semibold">
+                            {item.category}
+                          </td>
+                          <td className="px-5 py-4 text-right font-mono">
+                            {item.unitsSold.toLocaleString('id-ID')}
+                          </td>
+                          <td className="px-5 py-4 text-right font-mono text-accent-amber">
+                            {rupiah(item.revenue)}
+                          </td>
+                          <td className="w-56 px-5 py-4">
+                            {categoryRevenue
+                              ? (item.revenue / categoryRevenue).toLocaleString(
+                                  'id-ID',
+                                  { style: 'percent', maximumFractionDigits: 1 }
+                                )
+                              : 'Tanpa pendapatan'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </>
+        )}
       </div>
-    </main>
+    </div>
   );
 }
 
@@ -439,9 +443,12 @@ function MetricCard({
       </div>
       <p className="mt-4 font-mono text-2xl font-bold" aria-busy={loading}>
         {loading ? (
-          <span className="text-text-muted">—</span>
+          <span className="text-text-muted">Memuat…</span>
         ) : (
-          <CountUp value={value} prefix={prefix} />
+          <>
+            {prefix}
+            {value.toLocaleString('id-ID', { maximumFractionDigits: 0 })}
+          </>
         )}
       </p>
       <p className="mt-2 text-xs text-text-muted">{supporting}</p>

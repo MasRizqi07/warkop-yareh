@@ -18,10 +18,10 @@ import { useMyOrders } from '@/features/orders/orders.hooks';
 import { useActiveBranch, useCatalog } from '@/features/catalog/catalog.hooks';
 import { useAuthStore } from '@/stores/auth.store';
 import { useCartStore } from '@/stores';
-import { useBranchStore } from '@/stores/branch.store';
+import { selectBranch } from '@/features/catalog/selection';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { api } from '@/lib/api';
-import { PUBLIC_ORDERING_ENABLED } from '@/lib/feature-flags';
+import { customer } from '@/lib/feature-flags';
 
 const TABS = [
   { id: 'profile', label: 'Profil', icon: User },
@@ -146,7 +146,6 @@ export default function AccountPage() {
   const orders = useMyOrders(enabled);
   const branches = useActiveBranch();
   const catalog = useCatalog(branches.activeBranch?.id);
-  const setBranch = useBranchStore((state) => state.setActiveBranchId);
   const addItem = useCartStore((state) => state.addItem);
   const logout = useMutation({
     mutationFn: async () => {
@@ -274,7 +273,7 @@ export default function AccountPage() {
                             <p className="my-3 text-sm text-text-muted">
                               Rp {product.price.toLocaleString('id-ID')}
                             </p>
-                            {PUBLIC_ORDERING_ENABLED && <Button
+                            {customer.checkout && <Button
                               onClick={() => {
                                 addItem(product, 1);
                                 setNotice(`${product.name} masuk keranjang.`);
@@ -376,7 +375,7 @@ export default function AccountPage() {
                             <Button
                               variant="secondary"
                               disabled={branches.activeBranch?.id === branch.id}
-                              onClick={() => setBranch(branch.id)}
+                              onClick={() => selectBranch(branch.id)}
                             >
                               {branches.activeBranch?.id === branch.id
                                 ? 'Cabang aktif'

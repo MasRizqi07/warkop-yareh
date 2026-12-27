@@ -21,7 +21,7 @@ type PersistedThemeState = Pick<ThemeStore, 'isDark'>;
 export const useThemeStore = create<ThemeStore>()(
   persist(
     (set) => ({
-      isDark: true,
+      isDark: false,
       toggle: () =>
         set((state) => {
           const newDark = !state.isDark;
@@ -52,7 +52,7 @@ export const useThemeStore = create<ThemeStore>()(
           typeof persistedState !== 'object' ||
           typeof (persistedState as { isDark?: unknown }).isDark !== 'boolean'
         ) {
-          return { isDark: true };
+          return { isDark: false };
         }
         return {
           isDark: (persistedState as { isDark: boolean }).isDark,

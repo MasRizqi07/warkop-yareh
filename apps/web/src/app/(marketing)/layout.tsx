@@ -1,6 +1,4 @@
 import { Footer } from '@/components/layout/footer';
-import { ScrollProgress } from '@warkop-yareh/ui';
-import { ScrollToTop } from '@warkop-yareh/ui';
 export default function MarketingLayout({
   children,
 }: {
@@ -8,12 +6,10 @@ export default function MarketingLayout({
 }) {
   return (
     <>
-      <ScrollProgress />
-      <main id="main-content" role="main" className="pb-28 md:pb-12">
+      <main id="main-content" className="shop-main">
         {children}
       </main>
       <Footer />
-      <ScrollToTop />
     </>
   );
 }

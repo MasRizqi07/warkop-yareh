@@ -8,14 +8,14 @@ import type {
   FullCatalogDto,
 } from '@/features/api/contracts';
 
-export async function getBranches(): Promise<BranchDto[]> {
-  const response = await api.get<ApiEnvelope<BranchDto[]>>('/branches');
+export async function getBranches(signal?: AbortSignal): Promise<BranchDto[]> {
+  const response = await api.get<ApiEnvelope<BranchDto[]>>('/branches', {signal});
   return response.data.data;
 }
 
-export async function getCatalog(branchId: string): Promise<FullCatalogDto> {
+export async function getCatalog(branchId: string, signal?: AbortSignal): Promise<FullCatalogDto> {
   const response = await api.get<ApiEnvelope<FullCatalogDto>>('/catalog', {
-    params: { branchId },
+    params: { branchId }, signal,
   });
   return response.data.data;
 }

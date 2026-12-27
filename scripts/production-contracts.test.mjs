@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
+import { profileEnvironment, flags } from './profile.mjs';
+import { deploymentTargets, verifyResponse } from './verify-deployment.mjs';
 
-const keys = ['NEXT_PUBLIC_TEST_CATALOG', 'NEXT_PUBLIC_API_URL', 'DATABASE_URL', 'VERCEL', 'VERCEL_ENV'];
+const keys = ['NEXT_PUBLIC_TEST_CATALOG', 'NEXT_PUBLIC_API_URL', 'DATABASE_URL', 'VERCEL', 'VERCEL_ENV', 'RELEASE_SHA'];
 async function configWith(env) {
   const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   for (const key of keys) {
@@ -21,6 +27,138 @@ test('test catalogs require loopback API and isolated database', async () => {
   await assert.rejects(configWith({ ...isolated, DATABASE_URL: 'postgresql://ci:ci@127.0.0.1:5432/application' }), /isolated/);
   await assert.rejects(configWith({ ...isolated, NEXT_PUBLIC_API_URL: 'https://api.example.test' }), /isolated/);
   assert.ok(await configWith(isolated));
+});
+
+test('isolated profiles overwrite stale flags and partition build inputs', () => {
+  const fixture = profileEnvironment('fixture', { ...isolated, REDIS_URL: 'redis://127.0.0.1:6379' });
+  const disabled = profileEnvironment('public', fixture);
+  const config = JSON.parse(readFileSync(new URL('../turbo.json', import.meta.url), 'utf8'));
+  for (const flag of [...flags, 'TEST_CATALOG']) {
+    const key = 'NEXT_PUBLIC_' + flag;
+    assert.equal(fixture[key], 'true');
+    assert.equal(disabled[key], 'false');
+    assert.ok(config.tasks.build.env.includes(key));
+  }
+  assert.throws(() => profileEnvironment('fixture', { ...fixture, REDIS_URL: 'redis://remote.test:6379' }));
+  assert.throws(() => profileEnvironment('fixture', { ...fixture, DATABASE_URL: 'postgresql://remote.test/warkop_audit' }));
+  assert.throws(() => profileEnvironment('fixture', { ...fixture, VERCEL: '1' }));
+  assert.throws(() => profileEnvironment('fixture', { ...fixture, DATABASE_URL: fixture.DATABASE_URL + '?host=remote.test' }));
+  assert.throws(() => profileEnvironment('public', { E2E_API_URL: 'http://127.0.0.1:4006/path' }));
+});
+
+test('migration validation checks the environment, host, database and production window', () => {
+  const script = fileURLToPath(new URL('./validate-database-target.mjs', import.meta.url));
+  const check = (target, env) => spawnSync(process.execPath, [script, target], {
+    env: { SystemRoot: process.env.SystemRoot, ...env }, encoding: 'utf8',
+  }).status;
+  const approved = {
+    DATABASE_URL: 'postgresql://runner@db.example.test/approved?sslmode=require',
+    EXPECTED_DATABASE_HOST: 'db.example.test',
+    EXPECTED_DATABASE_NAME: 'approved',
+  };
+  assert.equal(check('integration', isolated), 0);
+  assert.equal(check('integration', { DATABASE_URL: isolated.DATABASE_URL + '?host=db.example.test' }), 1);
+  assert.equal(check('integration', approved), 1);
+  assert.equal(check('staging', approved), 0);
+  assert.equal(check('staging', { ...approved, EXPECTED_DATABASE_HOST: 'other.example.test' }), 1);
+  assert.equal(check('staging', { ...approved, EXPECTED_DATABASE_NAME: 'other' }), 1);
+  assert.equal(check('production', approved), 1);
+  assert.equal(check('production', { ...approved, PRODUCTION_MIGRATION_ENABLED: 'true' }), 0);
+});
+
+test('offline worker stores only anonymous static assets and retires its own old caches', async () => {
+  const origin = 'https://shop.example.test';
+  const events = {};
+  const removed = [];
+  let installed;
+  let version;
+  const cache = {
+    addAll(requests) { installed = requests; },
+    async match(path) { return path === '/offline.html' ? new Response('offline') : undefined; },
+  };
+  runInNewContext(readFileSync(new URL('../apps/web/public/sw.js', import.meta.url), 'utf8'), {
+    URL, Response,
+    Request: class extends Request {
+      constructor(path, options) { super(new URL(path, origin), options); }
+    },
+    self: {
+      location: { origin }, clients: { claim() {} }, skipWaiting() {},
+      addEventListener(name, handler) { events[name] = handler; },
+    },
+    caches: {
+      async open(name) { version = name; return cache; },
+      async keys() { return ['other-application', 'warkop-yareh-pwa-v1', version]; },
+      async delete(name) { removed.push(name); },
+    },
+    async fetch() { throw new Error('offline'); },
+  });
+  let pending;
+  const waitUntil = promise => { pending = promise; };
+  events.install({ waitUntil });
+  await pending;
+  assert.ok(installed.length > 0);
+  for (const req of installed) {
+    assert.equal(req.credentials, 'omit');
+    assert.equal(new URL(req.url).origin, origin);
+    assert.match(new URL(req.url).pathname, /^\/(offline\.html|manifest\.webmanifest|icons\/icon-[\w-]+\.png|brand\/emblem\.svg)$/);
+  }
+  events.activate({ waitUntil });
+  await pending;
+  assert.deepEqual(removed, ['warkop-yareh-pwa-v1']);
+  const intercept = (path, options = {}) => {
+    let response;
+    events.fetch({
+      request: { url: new URL(path, origin).href, method: 'GET', headers: new Headers(), ...options },
+      respondWith(value) { response = value; },
+    });
+    return response;
+  };
+  for (const path of ['/api/v1/orders', '/checkout', '/account', '/offline.html?x=1', 'https://external.test/offline.html']) {
+    assert.equal(intercept(path), undefined);
+  }
+  assert.equal(intercept('/offline.html', { method: 'POST' }), undefined);
+  for (const header of ['Authorization', 'RSC']) {
+    assert.equal(intercept('/offline.html', { headers: new Headers({ [header]: '1' }) }), undefined);
+  }
+  const fallback = await intercept('/checkout', { mode: 'navigate' });
+  assert.equal(await fallback.text(), 'offline');
+});
+
+const candidate = {
+  TARGET: 'staging', SERVICE: 'web', RELEASE_SHA: '7'.repeat(40),
+  DEPLOYMENT_URL: 'https://example-preview.vercel.app',
+};
+
+test('a 200 response must match the candidate, target and public branch content', async () => {
+  const [check] = deploymentTargets(candidate);
+  const headers = Object.fromEntries((await (await configWith({ RELEASE_SHA: check.sha, VERCEL_ENV: 'preview' })).headers())
+    .filter((row) => row.source === '/(.*)').flatMap((row) => row.headers.map(({ key, value }) => [key, value])));
+  const html = '<h1>Jetis Kulon dan Prapen</h1>';
+  const response = (body, extra) => new Response(body, { headers: { ...headers, 'content-type': 'text/html', ...extra } });
+  await verifyResponse(check, response(html));
+  await assert.rejects(verifyResponse(check, response(html, { 'X-Release-SHA': 'old' })), /identity/);
+  await assert.rejects(verifyResponse(check, response(html, { 'X-Robots-Tag': 'index' })), /indexing/);
+  await assert.rejects(verifyResponse(check, response(html + 'Browser Test Latte')), /content/);
+  await assert.rejects(verifyResponse(check, new Response(null, { status: 302 })), /302/);
+});
+
+test('admin-only verification checks the deployment and the production domain', async () => {
+  const env = { ...candidate, SERVICE: 'admin', TARGET: 'production' };
+  assert.throws(() => deploymentTargets(env));
+  const checks = deploymentTargets({ ...env, PUBLIC_ADMIN_ORIGIN: 'https://admin.example.test' });
+  assert.deepEqual(checks.map((check) => check.url), [candidate.DEPLOYMENT_URL + '/login', 'https://admin.example.test/login']);
+  const headers = { 'x-release-sha': env.RELEASE_SHA, 'content-type': 'text/html', 'x-robots-tag': 'noindex' };
+  await verifyResponse(checks[0], new Response('<h1>Login</h1><form><input type="password"></form>', { headers }));
+  await assert.rejects(verifyResponse(checks[1], new Response('<h1>Login</h1>', { headers })), /form/);
+  assert.throws(() => deploymentTargets({ ...candidate, DEPLOYMENT_URL: 'https://example.vercel.app.external.test' }));
+});
+
+test('API verification distinguishes liveness from dependency readiness', async () => {
+  const [live, ready] = deploymentTargets({ ...candidate, SERVICE: 'api', DEPLOYMENT_URL: 'https://api.example.test' });
+  const reply = (status, redis) => Response.json({ success: true, data: { status, releaseSha: live.sha, services: { database: 'up', redis } } });
+  await verifyResponse(live, reply('ok'));
+  await verifyResponse(ready, reply('ready', 'up'));
+  await assert.rejects(verifyResponse(ready, reply('ready', 'down')), /dependencies/);
 });
 test('all decommissioned public features use permanent, canonical redirects', async () => {
   const config = await configWith({});

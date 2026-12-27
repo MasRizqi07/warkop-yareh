@@ -104,6 +104,12 @@ export class CreateBranchDto {
 }
 
 export class UpdateBranchDto {
+  @ApiPropertyOptional({ nullable: true, type: Number })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  expectedCapacity?: number | null;
+
   @ApiPropertyOptional()
   @IsString()
   @IsOptional()

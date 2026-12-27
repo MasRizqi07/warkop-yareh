@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
+import { customer } from '@/lib/feature-flags';
 import Link from 'next/link';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Coffee, CreditCard, Minus, Plus, ShoppingBag, Utensils } from 'lucide-react';
@@ -15,7 +16,8 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { DataState, LoadingState } from '@/components/data-state';
 
 const TYPES: Record<FulfillmentType, ApiOrderType> = { 'dine-in': 'DINE_IN', pickup: 'TAKE_AWAY' };
-const MODES = [{ type: 'dine-in', name: 'Dine-in', icon: Utensils }, { type: 'pickup', name: 'Takeaway', icon: ShoppingBag }] as const;
+const MODES = ([{ type: 'dine-in', name: 'Dine-in', icon: Utensils }, { type: 'pickup', name: 'Takeaway', icon: ShoppingBag }] as const)
+  .filter(mode => mode.type === 'pickup' || customer.table);
 const rupiah = (value: number) => `Rp ${value.toLocaleString('id-ID')}`;
 
 export default function CheckoutPage() {
@@ -37,7 +39,9 @@ export default function CheckoutPage() {
     notes: notes.trim(),
     items: items.map((item) => ({ productId: item.product.id, quantity: item.quantity, customizations: item.customizations, notes: item.notes })),
   }), [branches.activeBranch?.id, checkout.fulfillmentType, checkout.tableId, items, notes]);
-  const ready = initialized && authenticated && Boolean(branches.activeBranch) && items.length > 0;
+  const ready = initialized && authenticated && customer.checkout && !branches.isError &&
+    (checkout.fulfillmentType === 'pickup' || customer.table) && Boolean(branches.activeBranch) &&
+    items.length > 0 && items.every(item => item.product.branchAvailability.includes(request.branchId));
   const quote = useQuery({ queryKey: ['checkout-quote', user?.id, request], queryFn: () => quoteOrder(request), enabled: ready, retry: false, staleTime: 0 });
   const purchase = useMutation({ mutationFn: async () => {
     if (!ready || !quote.data || quote.isFetching || quote.isError) throw new Error('Tunggu ringkasan harga selesai diperbarui.');

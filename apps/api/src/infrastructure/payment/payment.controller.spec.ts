@@ -37,6 +37,7 @@ const order = (overrides: Record<string, unknown> = {}): OrderDetails =>
 
 describe('PaymentController', () => {
   const originalOnlinePayment = process.env.ONLINE_PAYMENT;
+  const originalPublicOrdering = process.env.PUBLIC_ORDERING;
   let controller: PaymentController;
   let paymentService: {
     initializeSnap: jest.Mock;
@@ -46,6 +47,7 @@ describe('PaymentController', () => {
 
   beforeEach(() => {
     process.env.ONLINE_PAYMENT = 'true';
+    process.env.PUBLIC_ORDERING = 'true';
     paymentService = {
       initializeSnap: jest.fn(),
       handleWebhook: jest.fn(),
@@ -58,8 +60,22 @@ describe('PaymentController', () => {
   });
 
   afterEach(() => {
+    if (originalPublicOrdering === undefined)
+      delete process.env.PUBLIC_ORDERING;
+    else process.env.PUBLIC_ORDERING = originalPublicOrdering;
     if (originalOnlinePayment === undefined) delete process.env.ONLINE_PAYMENT;
     else process.env.ONLINE_PAYMENT = originalOnlinePayment;
+  });
+
+  it('rejects new customer payments when public ordering is suspended', async () => {
+    delete process.env.PUBLIC_ORDERING;
+    await expect(
+      controller.generateSnapToken(customer, {
+        orderId: 'order-1',
+        paymentMethod: PaymentMethod.QRIS,
+      }),
+    ).rejects.toThrow(ForbiddenException);
+    expect(orderingService.getOrder).not.toHaveBeenCalled();
   });
 
   it('does not initialize a gateway payment when the feature is disabled', async () => {
