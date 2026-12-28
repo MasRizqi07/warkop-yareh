@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useActiveBranch } from '@/features/catalog/catalog.hooks';
 import { type FulfillmentType, useCartStore, useCheckoutStore } from '@/stores';
+import { customer } from '@/lib/feature-flags';
 import { useAuthStore } from '@/stores/auth.store';
 import {
   quoteGuestOrder,
@@ -286,7 +287,7 @@ export default function CartPage() {
                 Tipe Pemesanan
               </h2>
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                {FULFILLMENT_OPTIONS.map((option) => {
+                {FULFILLMENT_OPTIONS.filter(option => customer.table || option.type === 'pickup').map((option) => {
                   const Icon = option.icon;
                   const isSelected = fulfillmentType === option.type;
                   return (

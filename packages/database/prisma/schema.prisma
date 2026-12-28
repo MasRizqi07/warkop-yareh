@@ -328,6 +328,7 @@ model OrderItem {
   snapshotName  String
   snapshotPrice Int
   snapshotTax   Int    @default(0)
+  stockUnitReserved String?
 
   @@index([orderId])
   @@map("order_items")

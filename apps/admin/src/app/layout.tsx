@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Plus_Jakarta_Sans, Inter, JetBrains_Mono } from 'next/font/google';
+import { Plus_Jakarta_Sans, Karla, JetBrains_Mono } from 'next/font/google';
 import { ToastProvider } from '@warkop-yareh/ui';
 import './globals.css';
 import { AdminSessionBoundary } from '@/components/auth/admin-session-boundary';
@@ -19,7 +19,7 @@ const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ['latin'],
 });
 
-const inter = Inter({
+const karla = Karla({
   variable: '--font-body-google',
   subsets: ['latin'],
 });
@@ -30,8 +30,8 @@ const jetBrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Warkop Ya'reh — Admin Terminal",
-  description: "Warkop Ya'reh platform admin dashboard",
+  title: "Portal staf | Warkop Ya'reh",
+  description: "Pengelolaan cabang Warkop Ya'reh",
   robots: { index: false, follow: false },
 };
 
@@ -43,10 +43,10 @@ export default function RootLayout({
   return (
     <html
       lang="id"
-      className={`${plusJakartaSans.variable} ${inter.variable} ${jetBrainsMono.variable} dark h-full antialiased`}
+      className={`${plusJakartaSans.variable} ${karla.variable} ${jetBrainsMono.variable} dark h-full antialiased`}
       data-scroll-behavior="smooth"
     >
-      <body className="min-h-full flex flex-col bg-[#0a0a0c] text-[#e5e1e4] antialiased selection:bg-[#9c6b3a] selection:text-[#f8fafc]">
+      <body className="min-h-full antialiased">
         <ToastProvider>
           <AdminSessionBoundary>{children}</AdminSessionBoundary>
         </ToastProvider>

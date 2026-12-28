@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, Minus, Plus, ShoppingBag, Trash2, X } from "lucide-react";
 import { useCartStore } from "@/stores";
-import { PUBLIC_ORDERING_ENABLED } from "@/lib/feature-flags";
+import { customer } from "@/lib/feature-flags";
 
 export function CartDrawer() {
   const router = useRouter();
@@ -19,20 +19,22 @@ export function CartDrawer() {
   const subtotal = useCartStore((state) => state.total());
 
   useEffect(() => {
-    document.body.style.overflow = isOpen && PUBLIC_ORDERING_ENABLED ? "hidden" : "";
+    if (!isOpen || !customer.checkout) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setCartOpen(false);
     };
     if (isOpen) window.addEventListener("keydown", onKeyDown);
     return () => {
-      document.body.style.overflow = "";
+      document.body.style.overflow = previous;
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [isOpen, setCartOpen]);
 
   const totalCount = items.reduce((count, item) => count + item.quantity, 0);
 
-  if (!PUBLIC_ORDERING_ENABLED) return null;
+  if (!customer.checkout) return null;
 
   return (
     <AnimatePresence>

@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { Role } from '@warkop-yareh/database';
 import { Public } from '../../common/decorators/public.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -13,12 +22,34 @@ export class RealityController {
   @Get('gallery/public')
   @Public()
   async publicGallery() {
-    return { data: await this.reality.listGallery(true) };
+    const assets = await this.reality.listGallery(true);
+    return {
+      data: assets.map(
+        ({ id, title, caption, imageUrl, provenance, branchId }) => ({
+          id,
+          title,
+          caption,
+          imageUrl,
+          provenance,
+          branchId,
+        }),
+      ),
+    };
   }
 
   @Get('gallery')
-  async gallery() {
-    return { data: await this.reality.listGallery() };
+  async gallery(@Query('cursor') cursor?: string) {
+    if (
+      cursor !== undefined &&
+      (typeof cursor !== 'string' || !cursor.trim() || cursor.length > 128)
+    )
+      throw new BadRequestException('Invalid gallery cursor');
+    const rows = await this.reality.listGallery(false, cursor);
+    const data = rows.slice(0, 100);
+    return {
+      data,
+      nextCursor: rows.length > data.length ? (data.at(-1)?.id ?? null) : null,
+    };
   }
 
   @Post('gallery')

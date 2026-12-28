@@ -46,6 +46,9 @@ const orderResult = (overrides: Record<string, unknown> = {}): OrderDetails =>
 
 describe('OrdersController', () => {
   const originalPublicOrdering = process.env.PUBLIC_ORDERING;
+  const originalOnlinePayment = process.env.ONLINE_PAYMENT;
+  const originalTableOrdering = process.env.TABLE_ORDERING;
+  const originalOperations = process.env.OPERATIONS;
   let app: INestApplication<Server>;
   let orderingService: {
     createOrder: jest.MockedFunction<OrderingService['createOrder']>;
@@ -89,7 +92,10 @@ describe('OrdersController', () => {
   });
 
   beforeEach(() => {
+    process.env.OPERATIONS = 'true';
     delete process.env.PUBLIC_ORDERING;
+    process.env.ONLINE_PAYMENT = 'true';
+    delete process.env.TABLE_ORDERING;
     jest.clearAllMocks();
     mockUser = {
       id: 'user_A',
@@ -101,9 +107,54 @@ describe('OrdersController', () => {
   });
 
   afterEach(() => {
+    if (originalOperations === undefined) delete process.env.OPERATIONS;
+    else process.env.OPERATIONS = originalOperations;
     if (originalPublicOrdering === undefined)
       delete process.env.PUBLIC_ORDERING;
     else process.env.PUBLIC_ORDERING = originalPublicOrdering;
+    if (originalOnlinePayment === undefined) delete process.env.ONLINE_PAYMENT;
+    else process.env.ONLINE_PAYMENT = originalOnlinePayment;
+    if (originalTableOrdering === undefined) delete process.env.TABLE_ORDERING;
+    else process.env.TABLE_ORDERING = originalTableOrdering;
+  });
+
+  it.each([
+    ['TAKE_AWAY', 'false'],
+    ['DINE_IN', 'true'],
+    [undefined, 'true'],
+  ])(
+    'blocks unavailable mode %s with online payment %s',
+    async (type, online) => {
+      process.env.PUBLIC_ORDERING = 'true';
+      process.env.ONLINE_PAYMENT = online;
+      for (const route of ['/api/v1/orders', '/api/v1/orders/quote']) {
+        await request(app.getHttpServer())
+          .post(route)
+          .set('Idempotency-Key', 'public-test-key')
+          .send({
+            branchId: 'branch-1',
+            type,
+            items: [{ productId: 'prod-1', quantity: 1 }],
+          })
+          .expect(403);
+      }
+      expect(orderingService.createOrder).not.toHaveBeenCalled();
+      expect(orderingService.quoteOrder).not.toHaveBeenCalled();
+    },
+  );
+
+  it('blocks POS checkout and quotes when operations are off', async () => {
+    delete process.env.OPERATIONS;
+    mockUser.role = Role.ADMIN;
+    for (const route of ['/api/v1/orders', '/api/v1/orders/quote']) {
+      await request(app.getHttpServer())
+        .post(route)
+        .set('Idempotency-Key', 'staff-test-key')
+        .send({ branchId: 'branch_A', items: [] })
+        .expect(403);
+    }
+    expect(orderingService.createOrder).not.toHaveBeenCalled();
+    expect(orderingService.quoteOrder).not.toHaveBeenCalled();
   });
 
   it('keeps customer ordering disabled by default', async () => {
@@ -159,6 +210,20 @@ describe('OrdersController', () => {
     expect(orderingService.quoteOrder).not.toHaveBeenCalled();
   });
 
+  it('rejects an order without an acknowledged quote', async () => {
+    process.env.PUBLIC_ORDERING = 'true';
+    await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Idempotency-Key', 'no-quote-001')
+      .send({
+        type: OrderType.TAKE_AWAY,
+        branchId: 'branch_A',
+        items: [{ productId: 'prod_1', quantity: 1 }],
+      })
+      .expect(400);
+    expect(orderingService.createOrder).not.toHaveBeenCalled();
+  });
+
   it('ignores a spoofed body userId for customers', async () => {
     process.env.PUBLIC_ORDERING = 'true';
     orderingService.createOrder.mockResolvedValue(orderResult());
@@ -167,7 +232,9 @@ describe('OrdersController', () => {
       .post('/api/v1/orders')
       .set('Idempotency-Key', 'controller-idem-001')
       .send({
+        expectedTotal: 11600,
         userId: 'user_B',
+        type: OrderType.TAKE_AWAY,
         branchId: 'branch_A',
         items: [{ productId: 'prod_1', quantity: 1 }],
       })
@@ -195,6 +262,7 @@ describe('OrdersController', () => {
       .post('/api/v1/orders')
       .set('Idempotency-Key', 'controller-idem-002')
       .send({
+        expectedTotal: 11600,
         branchId: 'branch_B',
         items: [{ productId: 'prod_1', quantity: 1 }],
       })
@@ -221,6 +289,7 @@ describe('OrdersController', () => {
       .post('/api/v1/orders')
       .set('Idempotency-Key', 'guest-pos-controller-001')
       .send({
+        expectedTotal: 11600,
         branchId: 'branch_B',
         items: [{ productId: 'prod_1', quantity: 1 }],
       })

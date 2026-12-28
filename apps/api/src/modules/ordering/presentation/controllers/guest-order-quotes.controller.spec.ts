@@ -20,6 +20,8 @@ function getQuoteHandler(): (...args: unknown[]) => unknown {
 
 describe('GuestOrderQuotesController', () => {
   const originalPublicOrdering = process.env.PUBLIC_ORDERING;
+  const originalOnlinePayment = process.env.ONLINE_PAYMENT;
+  const originalTableOrdering = process.env.TABLE_ORDERING;
   let app: INestApplication;
   const quoteOrder = jest.fn();
 
@@ -46,6 +48,8 @@ describe('GuestOrderQuotesController', () => {
 
   beforeEach(() => {
     delete process.env.PUBLIC_ORDERING;
+    process.env.ONLINE_PAYMENT = 'true';
+    delete process.env.TABLE_ORDERING;
     jest.clearAllMocks();
     quoteOrder.mockResolvedValue({
       subtotal: 12_000,
@@ -64,7 +68,35 @@ describe('GuestOrderQuotesController', () => {
     if (originalPublicOrdering === undefined)
       delete process.env.PUBLIC_ORDERING;
     else process.env.PUBLIC_ORDERING = originalPublicOrdering;
+    if (originalOnlinePayment === undefined) delete process.env.ONLINE_PAYMENT;
+    else process.env.ONLINE_PAYMENT = originalOnlinePayment;
+    if (originalTableOrdering === undefined) delete process.env.TABLE_ORDERING;
+    else process.env.TABLE_ORDERING = originalTableOrdering;
   });
+
+  it.each([
+    ['TAKE_AWAY', 'false'],
+    ['DINE_IN', 'true'],
+    [undefined, 'true'],
+  ])(
+    'blocks unavailable mode %s with online payment %s',
+    async (type, online) => {
+      process.env.PUBLIC_ORDERING = 'true';
+      process.env.ONLINE_PAYMENT = online;
+      for (const route of ['/api/v1/orders/quote/guest']) {
+        await request(app.getHttpServer() as Server)
+          .post(route)
+          .set('Idempotency-Key', 'public-test-key')
+          .send({
+            branchId: 'branch-1',
+            type,
+            items: [{ productId: 'prod-1', quantity: 1 }],
+          })
+          .expect(403);
+      }
+      expect(quoteOrder).not.toHaveBeenCalled();
+    },
+  );
 
   it('blocks public quote while public ordering is disabled', async () => {
     await request(app.getHttpServer() as Server)

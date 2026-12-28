@@ -1,4 +1,9 @@
-# 📋 Product Requirements Document (PRD)
+# Arsip persyaratan produk versi 1
+
+[Indeks](README.md) · [PRD versi 3](../PRD.md) · [Rencana](../IMPLEMENTATION_PLAN.md)
+
+> [!NOTE]
+> Dokumen ini merekam rancangan awal. Untuk data cabang gunakan [catatan verifikasi](business/BUSINESS_TRUTH.md). Untuk fitur yang bisa diuji sekarang lihat [laporan lokal](release/LOCAL_QA.md).
 
 ## Project: Warkop Ya'reh Digital Ecosystem Platform
 

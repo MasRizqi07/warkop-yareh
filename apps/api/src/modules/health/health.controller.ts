@@ -3,6 +3,14 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '../../common/decorators/public.decorator';
 import { RawDatabaseService } from '../../infrastructure/database/raw-database.service';
 import { RedisService } from '../../infrastructure/redis/redis.service';
+import { RELEASE_SHA } from '../../release';
+
+const releaseSha =
+  [
+    RELEASE_SHA,
+    process.env.RELEASE_SHA,
+    process.env.RAILWAY_GIT_COMMIT_SHA,
+  ].find((sha) => sha && /^[0-9a-f]{40}$/i.test(sha)) ?? 'local';
 
 @ApiTags('health')
 @Public()
@@ -19,6 +27,7 @@ export class HealthController {
     return {
       data: {
         status: 'ok',
+        releaseSha,
         timestamp: new Date().toISOString(),
       },
     };
@@ -40,6 +49,7 @@ export class HealthController {
       return {
         data: {
           status: 'ready',
+          releaseSha,
           services: {
             database: 'up',
             redis: 'up',

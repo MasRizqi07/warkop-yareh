@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Activity, MapPin, PackageCheck, ReceiptText } from 'lucide-react';
+import { capabilities } from '@/lib/access';
 import {
   DataPanel,
   PageHeading,
@@ -24,7 +24,7 @@ async function loadOverview() {
   const [orders, inventory, revenue] = await Promise.all([
     getOrders({ branchId, limit: 8 }),
     getBranchProducts(branchId),
-    scope.canAccessManagement
+    capabilities.analytics && scope.canAccessManagement
       ? getRevenueAnalytics(branchId)
       : Promise.resolve(null),
   ]);
@@ -36,6 +36,8 @@ export default function AdminDashboard() {
   const overview = resource.data;
   const lowStock =
     overview?.inventory.filter((item) => {
+      if (item.stockQuantity == null || item.stockThreshold == null)
+        return false;
       const quantity = Number(item.stockQuantity);
       const threshold = Number(item.stockThreshold);
       return (
@@ -44,17 +46,16 @@ export default function AdminDashboard() {
         quantity <= threshold
       );
     }) ?? [];
-  const openOrders =
-    overview?.orders.data.filter(
-      (order) => !['COMPLETED', 'CANCELLED'].includes(order.status),
-    ).length ?? 0;
+  const branch = overview?.scope.branches.find(
+    (item) => item.id === overview.branchId
+  );
 
   return (
     <div className="mx-auto max-w-7xl space-y-8 p-5 sm:p-8">
       <PageHeading
-        eyebrow="Operational intelligence"
+        eyebrow={branch?.name}
         title="Ringkasan operasional"
-        description="Data pada halaman ini dibaca langsung dari API untuk cabang aktif; tidak ada metrik demo atau status perangkat rekaan."
+        description="Pantau delapan pesanan terbaru dan persediaan yang perlu diisi ulang."
         actions={
           <button
             type="button"
@@ -74,66 +75,41 @@ export default function AdminDashboard() {
       >
         {overview ? (
           <>
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {[
-                {
-                  label: 'Pendapatan tercatat',
-                  value: overview.revenue
-                    ? formatRupiah(overview.revenue.totalRevenue)
-                    : 'Akses terbatas',
-                  icon: Activity,
-                },
-                {
-                  label: 'Order aktif',
-                  value: String(openOrders),
-                  icon: ReceiptText,
-                },
-                {
-                  label: 'Stok di ambang batas',
-                  value: String(lowStock.length),
-                  icon: PackageCheck,
-                },
-                {
-                  label: 'Cabang terdaftar',
-                  value: String(overview.scope.branches.length),
-                  icon: MapPin,
-                },
-              ].map(({ label, value, icon: Icon }) => (
-                <article
-                  key={label}
-                  className="rounded-2xl border border-border-subtle bg-surface-card p-5"
-                >
-                  <Icon className="h-5 w-5 text-accent" aria-hidden="true" />
-                  <p className="mt-5 text-xs font-bold uppercase tracking-wider text-text-secondary">
-                    {label}
-                  </p>
-                  <p className="mt-1 text-2xl font-bold text-text-primary">
-                    {value}
-                  </p>
-                </article>
-              ))}
-            </div>
+            {overview.revenue && (
+              <p className="flex flex-wrap items-baseline gap-x-4">
+                Pendapatan pesanan selesai
+                <strong className="text-2xl tabular-nums">
+                  {formatRupiah(overview.revenue.totalRevenue)}
+                </strong>
+                <Link href="/analytics" className="text-accent underline">
+                  Laporan penjualan
+                </Link>
+              </p>
+            )}
 
             <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
               <section className="overflow-hidden rounded-2xl border border-border-subtle bg-surface-card">
                 <div className="flex items-center justify-between border-b border-border-subtle p-5">
                   <div>
-                    <h2 className="font-bold">Order terbaru</h2>
+                    <h2 className="font-bold">Pesanan terbaru</h2>
                     <p className="text-xs text-text-secondary">
                       {
                         overview.scope.branches.find(
-                          (branch) => branch.id === overview.branchId,
+                          (branch) => branch.id === overview.branchId
                         )?.name
                       }
                     </p>
                   </div>
-                  <Link href="/orders" className="text-sm font-semibold text-accent">
+                  <Link
+                    href="/orders"
+                    className="text-sm font-semibold text-accent"
+                  >
                     Lihat semua
                   </Link>
                 </div>
                 {overview.orders.data.length === 0 ? (
                   <p className="p-8 text-center text-sm text-text-secondary">
-                    Belum ada order.
+                    Belum ada pesanan.
                   </p>
                 ) : (
                   <ul className="divide-y divide-border-subtle">
@@ -145,12 +121,14 @@ export default function AdminDashboard() {
                         <div>
                           <p className="font-semibold">{order.orderNumber}</p>
                           <p className="text-xs text-text-secondary">
-                            {formatDateTime(order.createdAt)} · {order.items.length}{' '}
-                            item
+                            {formatDateTime(order.createdAt)} ·{' '}
+                            {order.items.length} item
                           </p>
                         </div>
                         <div className="text-right">
-                          <p className="font-semibold">{formatRupiah(order.total)}</p>
+                          <p className="font-semibold">
+                            {formatRupiah(order.total)}
+                          </p>
                           <p className="text-xs text-text-secondary">
                             {order.status} / {order.paymentStatus}
                           </p>
@@ -163,8 +141,13 @@ export default function AdminDashboard() {
 
               <section className="rounded-2xl border border-border-subtle bg-surface-card p-5">
                 <div className="flex items-center justify-between">
-                  <h2 className="font-bold">Perhatian stok</h2>
-                  <Link href="/inventory" className="text-sm font-semibold text-accent">
+                  <h2 className="font-bold">
+                    Stok menipis ({lowStock.length})
+                  </h2>
+                  <Link
+                    href="/inventory"
+                    className="text-sm font-semibold text-accent"
+                  >
                     Kelola
                   </Link>
                 </div>
@@ -181,8 +164,9 @@ export default function AdminDashboard() {
                       >
                         <p className="font-semibold">{item.product.name}</p>
                         <p className="text-xs text-text-secondary">
-                          {item.stockQuantity ?? '—'} {item.stockUnit ?? ''} · batas{' '}
-                          {item.stockThreshold ?? '—'}
+                          {item.stockQuantity ?? 'Belum diisi'}{' '}
+                          {item.stockUnit ?? ''} · batas{' '}
+                          {item.stockThreshold ?? 'belum diisi'}
                         </p>
                       </li>
                     ))}

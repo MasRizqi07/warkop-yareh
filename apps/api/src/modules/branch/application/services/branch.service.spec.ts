@@ -88,4 +88,25 @@ describe('BranchService', () => {
     });
     expect(updateRes.name).toBe('Updated Name');
   });
+
+  it.each([null, 25])(
+    'compares expected capacity %p inside the update',
+    async (expectedCapacity) => {
+      mockPrisma.branch.findFirst.mockResolvedValue(mockBranch);
+      await service.updateBranch('branch-1', {
+        capacity: 30,
+        expectedCapacity,
+      });
+      expect(mockPrisma.branch.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            id: 'branch-1',
+            deletedAt: null,
+            capacity: expectedCapacity,
+          },
+          data: { capacity: 30 },
+        }),
+      );
+    },
+  );
 });

@@ -26,14 +26,19 @@ export function SessionBootstrap() {
     let active = true;
 
     const restoreSession = async () => {
+      const previous = useAuthStore.getState();
+      if (!previous.user || previous.isAuthenticated) {
+        previous.setInitialized(true);
+        return;
+      }
       try {
         const accessToken = await refreshAccessToken();
         const response = await api.get<ApiEnvelope<SessionUser>>('/auth/me');
-        if (active) {
+        if (active && useAuthStore.getState().accessToken === accessToken) {
           useAuthStore.getState().setAuth(toUser(response.data.data), accessToken);
         }
       } catch {
-        if (active) useAuthStore.getState().logout();
+        if (active && useAuthStore.getState().user === previous.user) previous.logout();
       } finally {
         if (active) useAuthStore.getState().setInitialized(true);
       }

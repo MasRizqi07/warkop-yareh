@@ -23,6 +23,9 @@ describe('HealthController', () => {
 
   it('reports liveness without checking external dependencies', () => {
     expect(controller.getLiveness().data.status).toBe('ok');
+    expect(controller.getLiveness().data.releaseSha).toMatch(
+      /^(local|[a-f0-9]{40})$/i,
+    );
     expect(database.$queryRaw).not.toHaveBeenCalled();
   });
 
@@ -32,7 +35,10 @@ describe('HealthController', () => {
 
     await expect(controller.getReadiness()).resolves.toEqual(
       expect.objectContaining({
-        data: expect.objectContaining({ status: 'ready' }),
+        data: expect.objectContaining({
+          status: 'ready',
+          releaseSha: controller.getLiveness().data.releaseSha,
+        }),
       }),
     );
   });

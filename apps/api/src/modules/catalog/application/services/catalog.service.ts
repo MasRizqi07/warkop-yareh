@@ -19,6 +19,14 @@ import { RedisService } from '../../../../infrastructure/redis/redis.service';
 
 @Injectable()
 export class CatalogService {
+  private checkRevision(current: Date, expected?: string) {
+    if (
+      expected !== undefined &&
+      new Date(expected).getTime() !== current.getTime()
+    )
+      throw new ConflictException('Product changed. Reload before editing.');
+  }
+
   private readonly logger = new Logger(CatalogService.name);
 
   constructor(
@@ -72,9 +80,11 @@ export class CatalogService {
       name: string;
       options: Array<{ label: string; price: number }>;
     }>,
+    expectedUpdatedAt?: string,
   ) {
-    if (!(await this.catalogRepo.getAdminProduct(productId)))
-      throw new NotFoundException('Product not found');
+    const current = await this.catalogRepo.getAdminProduct(productId);
+    if (!current) throw new NotFoundException('Product not found');
+    this.checkRevision(current.updatedAt, expectedUpdatedAt);
     const names = groups.map((group) =>
       group.name.trim().toLocaleLowerCase('id-ID'),
     );
@@ -99,6 +109,7 @@ export class CatalogService {
     const product = await this.catalogRepo.replaceCustomizations(
       productId,
       normalized,
+      current.updatedAt,
     );
     await this.redis.delPattern('catalog:full:*');
     return product;
@@ -122,6 +133,7 @@ export class CatalogService {
     actorId: string,
     evidence: {
       sourceType: SourceType;
+      expectedUpdatedAt?: string;
       sourceName: string;
       referenceUrl?: string;
       rawExcerpt?: string;
@@ -130,6 +142,7 @@ export class CatalogService {
   ) {
     const product = await this.catalogRepo.getAdminProduct(productId);
     if (!product) throw new NotFoundException('Product not found');
+    this.checkRevision(product.updatedAt, evidence.expectedUpdatedAt);
     if (product.publicationStatus !== ProductPublicationStatus.REVIEW) {
       throw new BadRequestException(
         'Product must be in review before recording evidence',
@@ -155,6 +168,7 @@ export class CatalogService {
     }
     return this.catalogRepo.createMenuEvidence({
       productId,
+      expectedUpdatedAt: product.updatedAt,
       sourceType: evidence.sourceType,
       sourceName: evidence.sourceName.trim(),
       referenceUrl: evidence.referenceUrl?.trim() || undefined,
@@ -169,9 +183,11 @@ export class CatalogService {
     status: ProductPublicationStatus,
     actorId: string,
     sourceReferenceId?: string,
+    expectedUpdatedAt?: string,
   ) {
     const product = await this.catalogRepo.getAdminProduct(id);
     if (!product) throw new NotFoundException('Product not found');
+    this.checkRevision(product.updatedAt, expectedUpdatedAt);
     const allowed: Record<
       ProductPublicationStatus,
       ProductPublicationStatus[]
@@ -235,6 +251,7 @@ export class CatalogService {
       product.publicationStatus,
       {
         publicationStatus: status,
+        expectedUpdatedAt: product.updatedAt,
         ...(status === ProductPublicationStatus.VERIFIED
           ? {
               sourceReferenceId: sourceId,
@@ -312,10 +329,15 @@ export class CatalogService {
     return product;
   }
 
-  async updateProduct(id: string, data: UpdateCatalogProductInput) {
-    if (!(await this.catalogRepo.productExists(id))) {
+  async updateProduct(
+    id: string,
+    data: UpdateCatalogProductInput & { expectedUpdatedAt?: string },
+  ) {
+    const current = await this.catalogRepo.getAdminProduct(id);
+    if (!current) {
       throw new NotFoundException('Product not found');
     }
+    this.checkRevision(current.updatedAt, data.expectedUpdatedAt);
     if (
       data.categoryId &&
       !(await this.catalogRepo.categoryExists(data.categoryId))
@@ -336,7 +358,11 @@ export class CatalogService {
     if (Object.keys(update).length === 0) {
       throw new BadRequestException('At least one product field is required');
     }
-    const product = await this.catalogRepo.updateProduct(id, update);
+    const product = await this.catalogRepo.updateProduct(
+      id,
+      update,
+      current.updatedAt,
+    );
     await this.redis.delPattern('catalog:full:*');
     return product;
   }
@@ -364,8 +390,11 @@ export class CatalogService {
   async updateBranchProduct(
     branchId: string,
     productId: string,
-    data: Omit<UpdateBranchProductInput, 'inventoryUpdatedAt'>,
+    input: Omit<UpdateBranchProductInput, 'inventoryUpdatedAt'> & {
+      expectedInventoryUpdatedAt?: string | null;
+    },
   ) {
+    const { expectedInventoryUpdatedAt, ...data } = input;
     const [branchExists, productExists, current] = await Promise.all([
       this.catalogRepo.branchExists(branchId),
       this.catalogRepo.productExists(productId),
@@ -373,6 +402,15 @@ export class CatalogService {
     ]);
     if (!branchExists) throw new NotFoundException('Branch not found');
     if (!productExists) throw new NotFoundException('Product not found');
+    if (
+      expectedInventoryUpdatedAt !== undefined &&
+      (expectedInventoryUpdatedAt === null
+        ? null
+        : new Date(expectedInventoryUpdatedAt).getTime()) !==
+        (current?.inventoryUpdatedAt?.getTime() ?? null)
+    ) {
+      throw new ConflictException('Inventory changed. Reload before editing.');
+    }
     if (Object.keys(data).length === 0) {
       throw new BadRequestException(
         'At least one branch product field is required',
@@ -406,14 +444,23 @@ export class CatalogService {
       ...(data.supplier !== undefined
         ? { supplier: data.supplier?.trim() || null }
         : {}),
-      ...(this.hasInventoryField(data)
-        ? { inventoryUpdatedAt: new Date() }
+      ...(this.hasInventoryField(data) ||
+      expectedInventoryUpdatedAt !== undefined
+        ? {
+            inventoryUpdatedAt: new Date(
+              Math.max(
+                Date.now(),
+                (current?.inventoryUpdatedAt?.getTime() ?? 0) + 1,
+              ),
+            ),
+          }
         : {}),
     };
     const result = await this.catalogRepo.updateBranchProduct(
       branchId,
       productId,
       normalized,
+      current?.inventoryUpdatedAt ?? null,
     );
     if (
       Object.prototype.hasOwnProperty.call(data, 'priceOverride') ||

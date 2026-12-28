@@ -81,6 +81,26 @@ describe('CatalogService', () => {
   });
 
   describe('getFullCatalog', () => {
+    it('rejects stale product edits and transitions before writing', async () => {
+      mockCatalogRepo.getAdminProduct.mockResolvedValue({
+        updatedAt: new Date('2026-01-02'),
+      });
+      const stale = '2026-01-01T00:00:00Z';
+      await expect(
+        service.updateProduct('id', { name: 'Edit', expectedUpdatedAt: stale }),
+      ).rejects.toThrow('Product changed');
+      await expect(
+        service.transitionProduct(
+          'id',
+          ProductPublicationStatus.REVIEW,
+          'editor',
+          undefined,
+          stale,
+        ),
+      ).rejects.toThrow('Product changed');
+      expect(mockCatalogRepo.updateProduct).not.toHaveBeenCalled();
+      expect(mockCatalogRepo.setPublicationStatus).not.toHaveBeenCalled();
+    });
     it('should return cached catalog on cache hit without querying DB', async () => {
       const cachedCatalog = { categories: [], products: [] };
       mockRedisService.getJson.mockResolvedValue(cachedCatalog);
@@ -263,6 +283,21 @@ describe('CatalogService', () => {
   });
 
   describe('updateBranchProduct', () => {
+    it.each([null, '2026-01-01T00:00:00.000Z'])(
+      'rejects stale inventory version %p',
+      async (expectedInventoryUpdatedAt) => {
+        mockCatalogRepo.getBranchProduct.mockResolvedValue({
+          inventoryUpdatedAt: new Date('2026-05-01'),
+        });
+        await expect(
+          service.updateBranchProduct('branch-1', 'prod-1', {
+            expectedInventoryUpdatedAt,
+            stockQuantity: 99,
+          }),
+        ).rejects.toThrow('Inventory changed');
+        expect(mockCatalogRepo.updateBranchProduct).not.toHaveBeenCalled();
+      },
+    );
     it('persists normalized inventory telemetry and invalidates branch cache', async () => {
       mockCatalogRepo.updateBranchProduct.mockResolvedValue({
         branchId: 'branch-1',
@@ -285,6 +320,7 @@ describe('CatalogService', () => {
           supplier: 'Gayo Cooperative',
           inventoryUpdatedAt: expect.any(Date),
         }),
+        null,
       );
       expect(mockRedisService.del).toHaveBeenCalledWith(
         'catalog:full:branch-1',
@@ -331,6 +367,7 @@ describe('CatalogService', () => {
           stockCapacity: 5,
           stockThreshold: null,
         }),
+        null,
       );
     });
   });

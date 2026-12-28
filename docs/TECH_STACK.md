@@ -1,79 +1,42 @@
-# 🛠️ Technology Stack Specifications
+# Teknologi dan batas antarlayanan
 
-## Project: Warkop Ya'reh Digital Platform
+[Indeks](README.md) · [Cara menjalankan](DEVELOPMENT_GUIDE.md) · [Prosedur rilis](deployment.md)
 
-This document describes the unified technology stack across the monorepo workspaces of the Warkop Ya'reh platform.
+Versi yang terpasang mengikuti [pnpm-lock.yaml](../pnpm-lock.yaml). Lihat [package.json](../package.json) dan [.node-version](../.node-version) sebelum menyamakan lingkungan lokal dengan CI.
 
----
+| Lapisan | Teknologi | Sumber |
+|---|---|---|
+| Workspace | Node 24, pnpm 9, Turborepo | [Urutan tugas dan cache](../turbo.json) |
+| Situs pelanggan | Next.js 16, React 19, TanStack Query, Zustand, Tailwind CSS | [Dependensi web](../apps/web/package.json) |
+| Portal staf | Next.js, React, Recharts, Socket.IO | [Dependensi admin](../apps/admin/package.json) |
+| Server | NestJS, Prisma, BullMQ, Socket.IO | [Dependensi API](../apps/api/package.json) |
+| Penyimpanan uji | PostgreSQL 16 dan Redis 7 | [Layanan CI](../.github/workflows/ci.yml) |
+| Integrasi | Email, pembayaran, WhatsApp | [Konfigurasi API](../apps/api/src/config/environment.validation.ts) |
+| Verifikasi | Vitest, Jest, Playwright, axe | [Profil browser](../playwright.config.ts) |
 
-## 1. Stack Matrix Overview
+## Aliran permintaan
 
-| Layer            | Component                 | Choice              | Version    | Description                                  |
-| :--------------- | :------------------------ | :------------------ | :--------- | :------------------------------------------- |
-| **Monorepo**     | Build Orchestration       | **Turborepo**       | `^2.0.0`   | Orchestrates dependencies & caching tasks    |
-|                  | Workspace Package Manager | **pnpm**            | `9.0.0`    | Secure symlinks & cache optimizations        |
-| **Frontend**     | Framework                 | **Next.js**         | `15.2.7`   | App Router, React Server Components (RSC)    |
-|                  | Core Library              | **React**           | `19.2.4`   | Server Actions, rendering optimization       |
-|                  | State Management          | **Zustand**         | `^5.0.14`  | Client-side state store                      |
-|                  | Server State Cache        | **TanStack Query**  | `^5.101.0` | Synced query caching for server hooks        |
-|                  | Styling                   | **Tailwind CSS**    | `^4.0.0`   | CSS custom properties styling system         |
-|                  | Interactions              | **Framer Motion**   | `^12.40.0` | Micro-animations and layout spring fades     |
-| **Backend**      | API Engine                | **NestJS**          | `^11.0.0`  | Clean architecture MVC framework             |
-|                  | Database Client           | **Prisma**          | `^5.10.0`  | Object-Relational Mapping (ORM) client       |
-| **Data & Queue** | Core Database             | **PostgreSQL**      | `15`       | Relational storage (Neon serverless)         |
-|                  | Cache Manager             | **Redis**           | `7.x`      | User session store, queue backend            |
-|                  | Job Queue Broker          | **BullMQ**          | `^5.78.0`  | Redis-backed asynchronous worker queues      |
-| **Integrations** | Payments                  | **Midtrans Client** | `^1.4.3`   | Indonesian e-wallets, virtual bank transfers |
-|                  | Object Storage            | **Cloudflare R2**   | Standard   | S3-compatible media file storage             |
-| **Monitoring**   | Observability APIs        | **OpenTelemetry**   | `^1.21.0`  | Standard request trace collections           |
-|                  | Error Diagnostics         | **Sentry**          | `^8.0.0`   | Error logging and crash reports              |
-|                  | Product Analytics         | **PostHog**         | `^1.100.0` | Funnel conversion and cohort analysis        |
-
----
-
-## 2. Infrastructure Mappings
-
-### 2.1 Workspace Declarations (`pnpm-workspace.yaml`)
-
-We isolate libraries and applications into workspaces to ensure compile-time isolation:
-
-```yaml
-packages:
-  - 'apps/*'
-  - 'packages/*'
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant A as API
+    participant D as PostgreSQL
+    B->>A: Minta katalog cabang pilihan
+    A->>D: Cari produk dan bukti publikasi
+    D-->>A: Data sesuai cabang
+    A-->>B: Daftar atau hasil kosong
+    opt Simulasi pemesanan lokal
+        B->>A: Minta harga berdasarkan produk dan jumlah
+        A-->>B: Total terhitung
+        B->>A: Konfirmasi dengan kunci idempotensi
+        A->>D: Periksa harga dan stok dalam transaksi
+        D-->>A: Pesanan tersimpan atau konflik
+        A-->>B: Status yang bisa ditelusuri
+    end
 ```
 
-### 2.2 Client-Edge Infrastructure
+[Kontrak bersama](../packages/types/index.ts) menentukan kemampuan aplikasi dan data cabang. UI memakai kontrak itu untuk menentukan tindakan yang ditampilkan. API tetap memeriksa akses, cabang dan harga. Perubahan flag frontend memerlukan build ulang. Jalankan [tes kedua profil](DEVELOPMENT_GUIDE.md) bila kontrak berubah.
 
-- **Next.js at the Edge (Vercel)**: Next.js is deployed closer to the user to optimize initial document loads.
-- **NestJS on ECS Fargate (AWS)**: The core API and workers are packaged in Docker container configurations and hosted on auto-scaling clusters behind load balancers.
-- **Serverless Storage (Neon DB)**: Leverages autoscaling compute nodes that scale down to zero when idle, reducing operational costs for franchise operators.
+## Batas simulasi
 
----
-
-## 3. Technology Rationale
-
-1. **Turborepo & pnpm**: Dramatically reduces CI build and deployment runtimes by caching outputs. Prevents workspace package cross-contamination.
-2. **Next.js 16 + React 19**: Server Components render HTML on the server, minimizing client-side JavaScript execution.
-3. **NestJS 11**: Provides an structured architecture (Domain, Application, Infrastructure, Presentation) suitable for DDD and Clean Architecture.
-4. **BullMQ & Redis**: Lightweight, highly efficient background queuing system. Avoids the operational cost of managing a full Kafka cluster in the early launch phases.
-5. **Neon Serverless PostgreSQL**: Eliminates database sizing administration tasks for multi-branch layouts while supporting PostgreSQL features (RLS, window functions).
-6. **Deterministic menu recommendation**: The current Rekomendasi Barista flow uses fixed taste-profile keywords and the real branch-scoped catalog. No external LLM provider or model credential is part of the current runtime. Gemini remains an unimplemented roadmap candidate.
-
----
-
-## 4. API & Communication Contracts (Audited)
-
-- **REST Interface**: The communication layer uses REST APIs. Client-server requests transmit JSON payloads. Next.js Server Actions execute on the server and proxy commands directly to the backend REST API endpoints.
-- **API Documentation**: NestJS generates dynamic OpenAPI 3.1 schemas using `@nestjs/swagger`. Typescript DTOs are mapped to schemas automatically, ensuring API contracts stay synced.
-
----
-
-## 5. Testing Stack Specifications (Audited)
-
-To guarantee system stability, we enforce the following testing tools:
-
-1. **Unit Testing**: **Vitest** is our default runner for frontend packages and NestJS domains, offering fast execution and native ESM support.
-2. **Integration Testing**: We test database repository calls and event handlers using **Testcontainers** to orchestrate temporary PostgreSQL and Redis Docker containers on local machines.
-3. **End-to-End (E2E) Testing**: **Playwright** is configured to run automated browser scripts validating checkout payment flows (mocking Midtrans callbacks) and table reservation success paths.
-4. **API Testing**: **Supertest** is used in NestJS mock servers to execute controller integration checks.
+Koneksi basis data dan Redis dalam tes integrasi menggunakan layanan lokal. Server browser mengganti transport tertentu untuk menghindari pembayaran dan pengiriman nyata. Lihat [laporan QA](release/LOCAL_QA.md) untuk cakupan dan hal yang belum diverifikasi.

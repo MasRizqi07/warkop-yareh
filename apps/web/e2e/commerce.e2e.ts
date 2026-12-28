@@ -1,6 +1,25 @@
 import { test, expect, type Page } from 'playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+
+// Browser routing must receive the simulated provider and failed quote requests.
+test.use({ serviceWorkers: 'block' });
+
+async function documentView(page:Page, name:string) {
+  if (process.env.CAPTURE_DOCS !== '1' || page.context().browser()?.browserType().name() !== 'chromium') return;
+  expect(process.env.E2E_PROFILE).toBe('fixture');
+  expect(new URL(page.url()).hostname).toBe('127.0.0.1');
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  expect(await page.locator('body').innerText()).not.toMatch(/Bearer\s+|eyJ[\w-]+\.[\w-]+\.|access_token|refreshToken|[\w.+-]+@(?!example\.test\b)/i);
+  for (const [label,width] of [['desktop',1280],['mobile',390]] as const) {
+    await page.setViewportSize({width, height:width === 390 ? 844 : 900});
+    await page.screenshot({path:resolve('docs/screenshots/customer',name+'-'+label+'.png'),fullPage:label==='desktop',animations:'disabled'});
+    expect.soft(await page.evaluate(()=>document.documentElement.scrollWidth),name).toBeLessThanOrEqual(width);
+  }
+  await page.setViewportSize({width:1280,height:900});
+}
 
 const apiUrl = `${process.env.E2E_API_URL}/api/v1`;
 const customerEmail = process.env.E2E_CUSTOMER_EMAIL!;
@@ -44,9 +63,9 @@ async function login(page: Page, email = customerEmail) {
       response.url().endsWith('/auth/login') &&
       response.request().method() === 'POST'
   );
-  await page.getByLabel('Email address', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByLabel('Alamat email', { exact: true }).fill(email);
+  await page.getByLabel('Kata sandi', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Masuk', exact: true }).click();
   expect((await authenticated).status()).toBe(200);
 }
 
@@ -115,6 +134,7 @@ for (const mode of ['dine-in', 'takeaway'] as const) {
       total: 13_920,
     });
     await expectCartPrice(page);
+    if (mode === 'dine-in') await documentView(page,'cart');
     await expect(page.getByText('Masuk saat checkout untuk melanjutkan pesanan.')).toBeVisible();
     await page
       .getByRole('button', {
@@ -148,6 +168,7 @@ for (const mode of ['dine-in', 'takeaway'] as const) {
       await expect(
         page.getByText('Meja B-01', { exact: true }).first()
       ).toBeVisible();
+      await documentView(page,'table');
     }
     const cartRequest = quoteResponse(page);
     await page.goto('/cart');
@@ -190,6 +211,7 @@ for (const mode of ['dine-in', 'takeaway'] as const) {
     const paymentResponse = page.waitForResponse((response) =>
       response.url().endsWith('/payments/midtrans/snap')
     );
+    if (mode === 'dine-in') await documentView(page,'checkout');
     await page
       .getByRole('button', { name: 'Lanjut ke pembayaran', exact: true })
       .click();
@@ -238,6 +260,21 @@ for (const mode of ['dine-in', 'takeaway'] as const) {
       body: await persisted.body(),
       contentType: 'application/json',
     });
+    if (mode === 'dine-in') {
+      for (const [name, path] of [
+        ['account','/account'], ['orders','/orders'], ['track','/order/track/'+order.id],
+        ['review','/orders/'+order.id+'/thankyou']
+      ]) {
+        const result = await page.goto(path, {waitUntil:'networkidle'});
+        expect(result?.status(),path).toBe(200);
+        await expect(page).not.toHaveURL(/\/login/);
+        if (name === 'review') {
+          await expect(page.getByText('Kamu bisa memberi ulasan setelah pesanan selesai.')).toBeVisible();
+          await expect(page.getByRole('button',{name:'Kirim ulasan'})).toHaveCount(0);
+        }
+        await documentView(page,name);
+      }
+    }
   });
 }
 
@@ -252,13 +289,19 @@ test('cart hides stale totals while loading, reports quote errors, and retries w
   const pending = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route('**/orders/quote', async (route) => {
+  const failQuote = async (route: import('playwright/test').Route) => {
     await pending;
     await route.fulfill({
       status: 503,
+      headers: {
+        'Access-Control-Allow-Origin': process.env.E2E_WEB_URL!,
+        'Access-Control-Allow-Credentials': 'true',
+      },
       json: { error: { message: 'Quote unavailable for test' } },
     });
-  });
+  };
+  await page.context().route('**/orders/quote', failQuote);
+  const simulated = page.waitForResponse(response => response.url().endsWith('/orders/quote') && response.status() === 503);
   await page
     .getByRole('button', { name: 'Tambah Browser Test Latte', exact: true })
     .click();
@@ -270,13 +313,14 @@ test('cart hides stale totals while loading, reports quote errors, and retries w
   );
   await expect(page.getByText('Belum tersedia', { exact: true })).toBeVisible();
   release();
+  await simulated;
   await expect(
     page.getByRole('heading', { name: 'Harga belum dapat dikonfirmasi' })
   ).toBeVisible();
   await expect(page.getByText('Estimasi Total', { exact: true })).toHaveCount(
     0
   );
-  await page.unroute('**/orders/quote');
+  await page.context().unroute('**/orders/quote', failQuote);
   await page.getByRole('button', { name: 'Coba lagi' }).click();
   await expect(
     page.getByText('Estimasi Total', { exact: true }).locator('..')
@@ -296,25 +340,26 @@ test('register -> rejected password -> login -> HttpOnly refresh rotation -> log
   const email = `browser-${randomUUID()}@example.test`;
   await page.goto('/register');
   await page
-    .getByLabel('Full Name', { exact: true })
+    .getByLabel('Nama lengkap', { exact: true })
     .fill('Browser New Customer');
-  await page.getByLabel('Email address', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByLabel('Alamat email', { exact: true }).fill(email);
+  await page.getByLabel('Kata sandi', { exact: true }).fill(password);
   await page
-    .getByRole('button', { name: 'Create account', exact: true })
+    .getByRole('button', { name: 'Buat akun', exact: true })
     .click();
   await expect(
-    page.getByText('Account Created!', { exact: true })
+    page.getByText('Akun berhasil dibuat', { exact: true })
   ).toBeVisible();
+  await page.getByRole('link',{name:'Masuk dengan kata sandi'}).click();
   await expect(page).toHaveURL(/\/login$/);
   await page.goto('/login?returnTo=/cart');
-  await page.getByLabel('Email address', { exact: true }).fill(email);
+  await page.getByLabel('Alamat email', { exact: true }).fill(email);
   await page
-    .getByLabel('Password', { exact: true })
+    .getByLabel('Kata sandi', { exact: true })
     .fill('Incorrect-password-2026');
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Masuk', exact: true }).click();
   await expect(
-    page.getByText('Invalid credentials', { exact: true })
+    page.getByText('Email atau kata sandi salah.', { exact: true })
   ).toBeVisible();
   await login(page, email);
   await expect(page).toHaveURL(/\/cart$/);
@@ -367,12 +412,12 @@ test('OTP rejects an invalid code, authenticates once, and rejects replay', asyn
 }) => {
   const email = `browser-otp-${randomUUID()}@example.test`;
   await page.goto('/otp');
-  await page.getByLabel('Email address', { exact: true }).fill(email);
+  await page.getByLabel('Alamat email', { exact: true }).fill(email);
   await page
-    .getByRole('button', { name: 'Send Magic Code', exact: true })
+    .getByRole('button', { name: 'Kirim kode', exact: true })
     .click();
   await expect(
-    page.getByLabel('6-Digit OTP Code', { exact: true })
+    page.getByLabel('Kode OTP 6 digit', { exact: true })
   ).toBeVisible();
   const outbox = (await readFile(process.env.E2E_PROVIDER_OUTBOX!, 'utf8'))
     .trim()
@@ -385,19 +430,19 @@ test('OTP rejects an invalid code, authenticates once, and rejects replay', asyn
     (event) => event.kind === 'otp' && event.email === email
   )?.code;
   expect(code).toMatch(/^\d{6}$/);
-  await page.getByLabel('6-Digit OTP Code', { exact: true }).fill('000000');
+  await page.getByLabel('Kode OTP 6 digit', { exact: true }).fill(code === '000000' ? '111111' : '000000');
   await page
-    .getByRole('button', { name: 'Verify & Sign In', exact: true })
+    .getByRole('button', { name: 'Verifikasi dan masuk', exact: true })
     .click();
   await expect(
-    page.getByText('Invalid or expired OTP', { exact: true })
+    page.getByText('Kode salah atau sudah kedaluwarsa.', { exact: true })
   ).toBeVisible();
-  await page.getByLabel('6-Digit OTP Code', { exact: true }).fill(code!);
+  await page.getByLabel('Kode OTP 6 digit', { exact: true }).fill(code!);
   const profile = page.waitForResponse(
     (response) => response.url().endsWith('/auth/me') && response.ok()
   );
   await page
-    .getByRole('button', { name: 'Verify & Sign In', exact: true })
+    .getByRole('button', { name: 'Verifikasi dan masuk', exact: true })
     .click();
   expect((await (await profile).json()).data.email).toBe(email);
   await expect(page).toHaveURL(`${process.env.E2E_WEB_URL}/`);

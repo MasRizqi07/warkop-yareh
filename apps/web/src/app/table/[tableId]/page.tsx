@@ -9,7 +9,8 @@ import { ArrowRight, BellRing, Coffee, HandPlatter, Plus, ReceiptText, Search, S
 import type { Product } from '@warkop-yareh/types';
 import { ProductCustomizerModal } from '@/components/menu/ProductCustomizerModal';
 import { DataState, LoadingState } from '@/components/data-state';
-import { getBranches, getCatalog, toUiProduct } from '@/features/catalog/catalog.api';
+import { useBranches, useCatalog } from '@/features/catalog/catalog.hooks';
+import { selectBranch } from '@/features/catalog/selection';
 import { createWaiterCall, getPublicTable } from '@/features/public/public.api';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useBranchStore } from '@/stores/branch.store';
@@ -42,28 +43,18 @@ export default function TableMenuPage() {
     enabled: Boolean(tableId),
     retry: 1,
   });
-  const branches = useQuery({ queryKey: ['branches'], queryFn: getBranches, staleTime: 5 * 60_000, retry: 1 });
-  const catalog = useQuery({
-    queryKey: ['catalog', table.data?.branchId ?? 'none'],
-    queryFn: () => getCatalog(table.data!.branchId),
-    enabled: Boolean(table.data?.branchId),
-    select: (data) => ({ ...data, products: data.products.map((product) => toUiProduct(product, table.data!.branchId)) }),
-    staleTime: 60_000,
-    retry: 1,
-  });
+  const branches = useBranches();
+  const catalog = useCatalog(table.data?.branchId);
+  const activeId = useBranchStore(state => state.activeBranchId);
+  const needsSwitch = itemCount > 0 && activeId !== table.data?.branchId;
   const waiterCall = useMutation({ mutationFn: (type: (typeof CALL_OPTIONS)[number]['type']) => createWaiterCall(tableId, type) });
 
   useEffect(() => {
-    if (!table.data) return;
-    const branchStore = useBranchStore.getState();
-    if (branchStore.activeBranchId && branchStore.activeBranchId !== table.data.branchId) {
-      useCartStore.getState().clearCart();
-    }
-    branchStore.setActiveBranchId(table.data.branchId);
+    if (!table.data || needsSwitch || table.isError || !selectBranch(table.data.branchId)) return;
     const checkout = useCheckoutStore.getState();
     checkout.setFulfillmentType('dine-in');
     checkout.setTable(table.data.id, `Meja ${table.data.number}`);
-  }, [table.data]);
+  }, [table.data, table.isError, needsSwitch]);
 
   const products = useMemo(() => {
     const needle = search.trim().toLocaleLowerCase('id-ID');
@@ -81,6 +72,16 @@ export default function TableMenuPage() {
   }
 
   const currentTable = table.data;
+  if (needsSwitch) return (
+    <main className="board-wrap board-page">
+      <h1>Meja di cabang lain</h1>
+      <p>Periksa keranjang sebelum pindah ke meja {currentTable.number}.</p>
+      <div className="board-actions">
+        <button type="button" className="board-primary" onClick={() => selectBranch(currentTable.branchId)}>Ganti cabang</button>
+        <Link href="/cart">Lihat keranjang</Link>
+      </div>
+    </main>
+  );
   const branch = branches.data?.find((item) => item.id === currentTable.branchId);
   const orderingUnavailable = currentTable.status === 'MAINTENANCE' || currentTable.status === 'CLEANING';
 

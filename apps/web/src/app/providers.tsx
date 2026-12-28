@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { useAuthStore } from '@/stores/auth.store';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useThemeStore } from '@/stores';
+import { useThemeStore, useCheckoutStore, useCartStore } from '@/stores';
+import { TARGET_AUTH_STORAGE_KEY } from '@/stores/persist-storage';
 import { SessionBootstrap } from '@/components/auth/session-bootstrap';
 
 const createQueryClient = () =>
@@ -31,17 +32,44 @@ function ThemeInitializer() {
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(createQueryClient);
-  useEffect(
-    () =>
-      useAuthStore.subscribe((state, previous) => {
+  useEffect(() => {
+    function syncAccount(event: StorageEvent) {
+      if (event.key !== TARGET_AUTH_STORAGE_KEY && event.key !== null) return;
+      const auth = useAuthStore.getState();
+      if (!auth.user) return;
+      try {
+        const nextId = event.newValue && JSON.parse(event.newValue)?.state?.user?.id;
+        if (nextId === auth.user.id) return;
+        if (nextId) {
+          // Do not overwrite the new tab's account with a persisted logout.
+          queryClient.clear();
+          useCheckoutStore.getState().resetCheckout();
+          useCartStore.getState().clearCart();
+          window.location.reload();
+          return;
+        }
+      } catch {
+        // A corrupt session cannot establish the previous identity.
+      }
+      auth.logout();
+    }
+    window.addEventListener('storage', syncAccount);
+    const unsubscribe = useAuthStore.subscribe((state, previous) => {
+        if (previous.user && previous.user.id !== state.user?.id) {
+          useCheckoutStore.getState().resetCheckout();
+          useCartStore.getState().clearCart();
+        }
         if (
           state.user?.id !== previous.user?.id ||
           (previous.isAuthenticated && !state.isAuthenticated)
         )
           queryClient.clear();
-      }),
-    [queryClient]
-  );
+      });
+    return () => {
+      unsubscribe();
+      window.removeEventListener('storage', syncAccount);
+    };
+  }, [queryClient]);
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeInitializer />

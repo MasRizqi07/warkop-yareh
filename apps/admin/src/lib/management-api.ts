@@ -17,6 +17,7 @@ export type OrderStatus =
 
 export interface ProductRecord {
   id: string;
+  updatedAt: string;
   name: string;
   slug: string;
   description: string;
@@ -29,7 +30,11 @@ export interface ProductRecord {
   publishedAt: string | null;
   categoryId: string;
   category: { id: string; name: string; slug: string };
-  customizations: Array<{ id: string; name: string; options: Array<{ label: string; price: number }> }>;
+  customizations: Array<{
+    id: string;
+    name: string;
+    options: Array<{ label: string; price: number }>;
+  }>;
 }
 
 export interface CategoryRecord {
@@ -64,7 +69,12 @@ export interface OrderRecord {
     snapshotName: string;
     notes: string | null;
   }>;
-  user: { id: string; name: string; email: string; phone: string | null } | null;
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    phone: string | null;
+  } | null;
 }
 
 export interface OrderQuote {
@@ -126,7 +136,6 @@ export interface ShiftRecord {
   };
 }
 
-
 export interface UserRecord {
   id: string;
   email: string;
@@ -149,15 +158,36 @@ function queryString(input: Record<string, string | number | undefined>) {
   return serialized ? `?${serialized}` : '';
 }
 
-export async function getProducts(params: { page?: number; limit?: number; search?: string; categoryId?: string } = {}): Promise<Paginated<ProductRecord>> {
-  const products = (await apiFetch<Envelope<ProductRecord[]>>('/admin/products')).data;
-  const filtered = products.filter((product) =>
-    (!params.categoryId || product.categoryId === params.categoryId) &&
-    (!params.search || product.name.toLowerCase().includes(params.search.toLowerCase()))
+export async function getProducts(
+  params: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    categoryId?: string;
+  } = {}
+): Promise<Paginated<ProductRecord>> {
+  const products = (
+    await apiFetch<Envelope<ProductRecord[]>>('/admin/products')
+  ).data;
+  const filtered = products.filter(
+    (product) =>
+      (!params.categoryId || product.categoryId === params.categoryId) &&
+      (!params.search ||
+        product.name.toLowerCase().includes(params.search.toLowerCase()))
   );
   const page = params.page ?? 1;
   const limit = params.limit ?? Math.max(filtered.length, 1);
-  return { data: filtered.slice((page - 1) * limit, page * limit), meta: { total: filtered.length, page, limit, totalPages: Math.ceil(filtered.length / limit), hasNext: page * limit < filtered.length, hasPrevious: page > 1 } };
+  return {
+    data: filtered.slice((page - 1) * limit, page * limit),
+    meta: {
+      total: filtered.length,
+      page,
+      limit,
+      totalPages: Math.ceil(filtered.length / limit),
+      hasNext: page * limit < filtered.length,
+      hasPrevious: page > 1,
+    },
+  };
 }
 
 export async function getCategories(): Promise<CategoryRecord[]> {
@@ -165,86 +195,268 @@ export async function getCategories(): Promise<CategoryRecord[]> {
 }
 
 export async function createCategory(name: string): Promise<CategoryRecord> {
-  return (await apiFetch<Envelope<CategoryRecord>>('/categories', { method: 'POST', body: JSON.stringify({ name }) })).data;
+  return (
+    await apiFetch<Envelope<CategoryRecord>>('/categories', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    })
+  ).data;
 }
 
-export async function createMenuEvidence(id: string, evidence: { sourceType: 'PRIMARY_OPERATOR' | 'DIRECT_PHYSICAL_AUDIT'; sourceName: string; referenceUrl?: string; rawExcerpt?: string; capturedAt: string }): Promise<{ id: string }> {
-  return (await apiFetch<Envelope<{ id: string }>>(`/admin/products/${id}/evidence`, { method: 'POST', body: JSON.stringify(evidence) })).data;
+export async function createMenuEvidence(
+  id: string,
+  evidence: {
+    expectedUpdatedAt: string;
+    sourceType: 'PRIMARY_OPERATOR' | 'DIRECT_PHYSICAL_AUDIT';
+    sourceName: string;
+    referenceUrl?: string;
+    rawExcerpt?: string;
+    capturedAt: string;
+  }
+): Promise<{ id: string }> {
+  return (
+    await apiFetch<Envelope<{ id: string }>>(`/admin/products/${id}/evidence`, {
+      method: 'POST',
+      body: JSON.stringify(evidence),
+    })
+  ).data;
 }
 
-export async function setProductPublication(id: string, status: ProductRecord['publicationStatus'], sourceReferenceId?: string): Promise<ProductRecord> {
-  return (await apiFetch<Envelope<ProductRecord>>(`/products/${id}/publication`, { method: 'PATCH', body: JSON.stringify({ status, sourceReferenceId }) })).data;
+export async function setProductPublication(
+  product: ProductRecord,
+  status: ProductRecord['publicationStatus'],
+  sourceReferenceId?: string
+): Promise<ProductRecord> {
+  return (
+    await apiFetch<Envelope<ProductRecord>>(
+      `/products/${product.id}/publication`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status,
+          sourceReferenceId,
+          expectedUpdatedAt: product.updatedAt,
+        }),
+      }
+    )
+  ).data;
 }
 
-export async function replaceProductCustomizations(id: string, groups: Array<{ name: string; options: Array<{ label: string; price: number }> }>): Promise<ProductRecord> {
-  return (await apiFetch<Envelope<ProductRecord>>(`/admin/products/${id}/customizations`, { method: 'PUT', body: JSON.stringify({ groups }) })).data;
+export async function replaceProductCustomizations(
+  id: string,
+  groups: Array<{
+    name: string;
+    options: Array<{ label: string; price: number }>;
+  }>,
+  expectedUpdatedAt: string
+): Promise<ProductRecord> {
+  return (
+    await apiFetch<Envelope<ProductRecord>>(
+      `/admin/products/${id}/customizations`,
+      { method: 'PUT', body: JSON.stringify({ groups, expectedUpdatedAt }) }
+    )
+  ).data;
 }
 
-export async function createProduct(input: { name: string; description?: string; price: number; categoryId: string; image?: string | null }): Promise<ProductRecord> {
-  return (await apiFetch<Envelope<ProductRecord>>('/products', { method: 'POST', body: JSON.stringify(input) })).data;
+export async function createProduct(input: {
+  name: string;
+  description?: string;
+  price: number;
+  categoryId: string;
+  image?: string | null;
+}): Promise<ProductRecord> {
+  return (
+    await apiFetch<Envelope<ProductRecord>>('/products', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+  ).data;
 }
 
-export async function updateProduct(id: string, input: Partial<{ name: string; description: string; price: number; categoryId: string; image: string | null }>): Promise<ProductRecord> {
-  return (await apiFetch<Envelope<ProductRecord>>(`/products/${id}`, { method: 'PATCH', body: JSON.stringify(input) })).data;
+export async function updateProduct(
+  id: string,
+  input: { expectedUpdatedAt: string } & Partial<{
+    name: string;
+    description: string;
+    price: number;
+    categoryId: string;
+    image: string | null;
+  }>
+): Promise<ProductRecord> {
+  return (
+    await apiFetch<Envelope<ProductRecord>>(`/products/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    })
+  ).data;
 }
 
-export async function getOrders(params: { branchId?: string; status?: OrderStatus; page?: number; limit?: number } = {}): Promise<Paginated<OrderRecord>> {
-  return apiFetch(`/orders${queryString({ branchId: params.branchId, status: params.status, page: params.page ?? 1, limit: params.limit ?? 100 })}`);
+export async function getOrders(
+  params: {
+    branchId?: string;
+    status?: OrderStatus;
+    page?: number;
+    limit?: number;
+  } = {}
+): Promise<Paginated<OrderRecord>> {
+  return apiFetch(
+    `/orders${queryString({ branchId: params.branchId, status: params.status, page: params.page ?? 1, limit: params.limit ?? 100 })}`
+  );
 }
 
-export async function updateOrderStatus(id: string, status: OrderStatus): Promise<OrderRecord> {
-  return (await apiFetch<Envelope<OrderRecord>>(`/orders/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) })).data;
+export async function updateOrderStatus(
+  id: string,
+  status: OrderStatus
+): Promise<OrderRecord> {
+  return (
+    await apiFetch<Envelope<OrderRecord>>(`/orders/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    })
+  ).data;
 }
 
-export async function quoteOrder(input: { branchId: string; items: Array<{ productId: string; quantity: number }>; type: 'DINE_IN' | 'TAKE_AWAY'; tableId?: string; userId?: string }): Promise<OrderQuote> {
-  return (await apiFetch<Envelope<OrderQuote>>('/orders/quote', { method: 'POST', body: JSON.stringify(input) })).data;
+export async function quoteOrder(input: {
+  branchId: string;
+  items: Array<{ productId: string; quantity: number }>;
+  type: 'DINE_IN' | 'TAKE_AWAY';
+  tableId?: string;
+  userId?: string;
+}): Promise<OrderQuote> {
+  return (
+    await apiFetch<Envelope<OrderQuote>>('/orders/quote', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+  ).data;
 }
 
-export async function createOrder(input: { branchId: string; items: Array<{ productId: string; quantity: number }>; type: 'DINE_IN' | 'TAKE_AWAY'; tableId?: string; userId?: string; expectedTotal: number }, idempotencyKey: string): Promise<OrderRecord> {
-  return (await apiFetch<Envelope<OrderRecord>>('/orders', { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: JSON.stringify(input) })).data;
+export async function createOrder(
+  input: {
+    branchId: string;
+    items: Array<{ productId: string; quantity: number }>;
+    type: 'DINE_IN' | 'TAKE_AWAY';
+    tableId?: string;
+    userId?: string;
+    expectedTotal: number;
+  },
+  idempotencyKey: string
+): Promise<OrderRecord> {
+  return (
+    await apiFetch<Envelope<OrderRecord>>('/orders', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(input),
+    })
+  ).data;
 }
 
 export async function settleCashPayment(orderId: string, cashReceived: number) {
-  return (await apiFetch<Envelope<{ order: OrderRecord; cashReceived: number; change: number }>>('/payments/cash', { method: 'POST', body: JSON.stringify({ orderId, cashReceived }) })).data;
+  return (
+    await apiFetch<
+      Envelope<{ order: OrderRecord; cashReceived: number; change: number }>
+    >('/payments/cash', {
+      method: 'POST',
+      body: JSON.stringify({ orderId, cashReceived }),
+    })
+  ).data;
 }
 
 export async function getTables(branchId: string): Promise<TableRecord[]> {
-  return (await apiFetch<Envelope<TableRecord[]>>(`/tables/branch/${encodeURIComponent(branchId)}`)).data;
+  return (
+    await apiFetch<Envelope<TableRecord[]>>(
+      `/tables/branch/${encodeURIComponent(branchId)}`
+    )
+  ).data;
 }
 
-export async function updateTableStatus(id: string, status: TableRecord['status']): Promise<TableRecord> {
-  return (await apiFetch<Envelope<TableRecord>>(`/tables/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) })).data;
+export async function updateTableStatus(
+  id: string,
+  status: TableRecord['status']
+): Promise<TableRecord> {
+  return (
+    await apiFetch<Envelope<TableRecord>>(`/tables/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    })
+  ).data;
 }
 
-export async function getWaiterCalls(branchId: string): Promise<WaiterCallRecord[]> {
-  return (await apiFetch<Envelope<WaiterCallRecord[]>>(`/tables/branch/${encodeURIComponent(branchId)}/calls`)).data;
+export async function getWaiterCalls(
+  branchId: string
+): Promise<WaiterCallRecord[]> {
+  return (
+    await apiFetch<Envelope<WaiterCallRecord[]>>(
+      `/tables/branch/${encodeURIComponent(branchId)}/calls`
+    )
+  ).data;
 }
 
 export async function resolveWaiterCall(id: string): Promise<WaiterCallRecord> {
-  return (await apiFetch<Envelope<WaiterCallRecord>>(`/tables/calls/${id}/resolve`, { method: 'PATCH' })).data;
+  return (
+    await apiFetch<Envelope<WaiterCallRecord>>(`/tables/calls/${id}/resolve`, {
+      method: 'PATCH',
+    })
+  ).data;
 }
 
-export async function getCurrentShift(branchId: string): Promise<ShiftRecord | null> {
-  return (await apiFetch<Envelope<ShiftRecord | null>>(`/shifts/current${queryString({ branchId })}`)).data;
+export async function getCurrentShift(
+  branchId: string
+): Promise<ShiftRecord | null> {
+  return (
+    await apiFetch<Envelope<ShiftRecord | null>>(
+      `/shifts/current${queryString({ branchId })}`
+    )
+  ).data;
 }
 
-export async function getShifts(branchId: string): Promise<Paginated<ShiftRecord>> {
+export async function getShifts(
+  branchId: string
+): Promise<Paginated<ShiftRecord>> {
   return apiFetch(`/shifts${queryString({ branchId, page: 1, limit: 100 })}`);
 }
 
-export async function openShift(branchId: string, openingFloat: number): Promise<ShiftRecord> {
-  return (await apiFetch<Envelope<ShiftRecord>>('/shifts/open', { method: 'POST', body: JSON.stringify({ branchId, openingFloat }) })).data;
+export async function openShift(
+  branchId: string,
+  openingFloat: number
+): Promise<ShiftRecord> {
+  return (
+    await apiFetch<Envelope<ShiftRecord>>('/shifts/open', {
+      method: 'POST',
+      body: JSON.stringify({ branchId, openingFloat }),
+    })
+  ).data;
 }
 
-export async function addCashMovement(id: string, input: { type: 'CASH_IN' | 'CASH_OUT'; amount: number; reason: string }) {
-  return (await apiFetch<Envelope<ShiftRecord['movements'][number]>>(`/shifts/${id}/movements`, { method: 'POST', body: JSON.stringify(input) })).data;
+export async function addCashMovement(
+  id: string,
+  input: { type: 'CASH_IN' | 'CASH_OUT'; amount: number; reason: string }
+) {
+  return (
+    await apiFetch<Envelope<ShiftRecord['movements'][number]>>(
+      `/shifts/${id}/movements`,
+      { method: 'POST', body: JSON.stringify(input) }
+    )
+  ).data;
 }
 
-export async function closeShift(id: string, closingCash: number, notes?: string): Promise<ShiftRecord> {
-  return (await apiFetch<Envelope<ShiftRecord>>(`/shifts/${id}/close`, { method: 'POST', body: JSON.stringify({ closingCash, notes }) })).data;
+export async function closeShift(
+  id: string,
+  closingCash: number,
+  notes?: string
+): Promise<ShiftRecord> {
+  return (
+    await apiFetch<Envelope<ShiftRecord>>(`/shifts/${id}/close`, {
+      method: 'POST',
+      body: JSON.stringify({ closingCash, notes }),
+    })
+  ).data;
 }
 
-
-export async function getUsers(params: { search?: string; role?: string } = {}): Promise<Paginated<UserRecord>> {
-  return apiFetch(`/users${queryString({ search: params.search, role: params.role, page: 1, limit: 100 })}`);
+export async function getUsers(
+  params: { search?: string; role?: string; page?: number } = {}
+): Promise<Paginated<UserRecord>> {
+  return apiFetch(
+    `/users${queryString({ search: params.search, role: params.role, page: params.page ?? 1, limit: 100 })}`
+  );
 }

@@ -23,7 +23,7 @@ describe('MarketingService', () => {
     };
     marketingDelivery: {
       upsert: jest.Mock;
-      findUnique: jest.Mock;
+      updateMany: jest.Mock;
       update: jest.Mock;
       count: jest.Mock;
     };
@@ -53,6 +53,7 @@ describe('MarketingService', () => {
     message: 'Diskon malam untuk Kawan Yareh.',
     includeHeaderMedia: false,
     status: MarketingCampaignStatus.DRAFT,
+    updatedAt: new Date('2026-01-01'),
   };
 
   beforeEach(() => {
@@ -67,7 +68,7 @@ describe('MarketingService', () => {
       },
       marketingDelivery: {
         upsert: jest.fn(),
-        findUnique: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         update: jest.fn(),
         count: jest.fn(),
       },
@@ -178,6 +179,7 @@ describe('MarketingService', () => {
     expect(prisma.marketingCampaign.updateMany).toHaveBeenCalledWith({
       where: {
         id: 'campaign-1',
+        updatedAt: campaign.updatedAt,
         status: {
           in: [MarketingCampaignStatus.DRAFT, MarketingCampaignStatus.FAILED],
         },
@@ -191,6 +193,109 @@ describe('MarketingService', () => {
     );
     expect(whatsapp.sendCampaignTemplate).not.toHaveBeenCalled();
     expect(result.status).toBe(MarketingCampaignStatus.DISPATCHING);
+  });
+
+  it('never expands obsolete audiences or stale jobs into broadcasts', async () => {
+    prisma.marketingCampaign.findFirst.mockResolvedValue({
+      ...campaign,
+      audience: 'removed_segment',
+      status: MarketingCampaignStatus.DISPATCHING,
+    });
+    await expect(service.processCampaign(campaign.id)).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(service.dispatchCampaign(campaign.id)).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(
+      service.testCampaign(campaign.id, '081234567890'),
+    ).rejects.toThrow(BadRequestException);
+    prisma.marketingCampaign.findFirst.mockResolvedValue(campaign);
+    await expect(service.processCampaign(campaign.id)).rejects.toThrow(
+      ConflictException,
+    );
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+    expect(whatsapp.sendCampaignTemplate).not.toHaveBeenCalled();
+  });
+
+  it('requires matching branch history and night visits even for gold members', async () => {
+    prisma.marketingCampaign.findFirst.mockResolvedValue({
+      ...campaign,
+      audience: 'night_owls',
+      status: MarketingCampaignStatus.DISPATCHING,
+    });
+    prisma.user.findMany.mockResolvedValue([
+      {
+        id: 'customer-1',
+        phone: '081234567890',
+        membershipTier: MembershipTier.GOLD,
+        orders: [],
+      },
+    ]);
+    await service.processCampaign(campaign.id);
+    expect(prisma.user.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          orders: {
+            some: {
+              branchId: 'branch-1',
+              status: 'COMPLETED',
+              deletedAt: null,
+            },
+          },
+        }),
+      }),
+    );
+    expect(whatsapp.sendCampaignTemplate).not.toHaveBeenCalled();
+  });
+
+  it('rechecks consent and phone in the claim and skips revoked or duplicate recipients', async () => {
+    prisma.marketingCampaign.findFirst.mockResolvedValue({
+      ...campaign,
+      status: MarketingCampaignStatus.DISPATCHING,
+    });
+    prisma.user.findMany.mockResolvedValue([
+      { id: 'customer-1', phone: '081234567890' },
+    ]);
+    prisma.marketingDelivery.updateMany.mockResolvedValue({ count: 0 });
+    await service.processCampaign(campaign.id);
+    expect(prisma.marketingDelivery.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          user: {
+            role: 'CUSTOMER',
+            deletedAt: null,
+            phone: '081234567890',
+            whatsAppMarketingOptInAt: { not: null },
+          },
+          status: 'PENDING',
+          providerMessageId: null,
+          failureReason: null,
+        }),
+      }),
+    );
+    expect(whatsapp.sendCampaignTemplate).not.toHaveBeenCalled();
+  });
+
+  it('leaves an accepted delivery reserved if saving its provider id fails', async () => {
+    prisma.marketingCampaign.findFirst.mockResolvedValue({
+      ...campaign,
+      status: MarketingCampaignStatus.DISPATCHING,
+    });
+    prisma.user.findMany.mockResolvedValue([
+      { id: 'customer-1', phone: '081234567890' },
+    ]);
+    whatsapp.sendCampaignTemplate.mockResolvedValue('wamid.123');
+    prisma.marketingDelivery.update.mockRejectedValue(
+      new Error('Database unavailable'),
+    );
+    await expect(service.processCampaign(campaign.id)).rejects.toThrow(
+      'Database unavailable',
+    );
+    prisma.marketingDelivery.updateMany.mockResolvedValue({ count: 0 });
+    await service.processCampaign(campaign.id);
+    expect(prisma.marketingDelivery.update).toHaveBeenCalledTimes(1);
+    expect(whatsapp.sendCampaignTemplate).toHaveBeenCalledTimes(1);
   });
 
   it('persists provider success and marks the worker dispatch exactly once', async () => {
@@ -207,10 +312,6 @@ describe('MarketingService', () => {
       },
     ]);
     prisma.marketingDelivery.upsert.mockResolvedValue({ id: 'delivery-1' });
-    prisma.marketingDelivery.findUnique.mockResolvedValue({
-      id: 'delivery-1',
-      status: MarketingDeliveryStatus.PENDING,
-    });
     whatsapp.sendCampaignTemplate.mockResolvedValue('wamid.123');
     prisma.marketingDelivery.update.mockResolvedValue({});
     prisma.notification.create.mockResolvedValue({});
@@ -258,10 +359,6 @@ describe('MarketingService', () => {
       },
     ]);
     prisma.marketingDelivery.upsert.mockResolvedValue({ id: 'delivery-1' });
-    prisma.marketingDelivery.findUnique.mockResolvedValue({
-      id: 'delivery-1',
-      status: MarketingDeliveryStatus.PENDING,
-    });
     whatsapp.sendCampaignTemplate.mockResolvedValue('wamid.123');
     prisma.marketingDelivery.update.mockResolvedValue({});
     prisma.notification.create.mockRejectedValue(

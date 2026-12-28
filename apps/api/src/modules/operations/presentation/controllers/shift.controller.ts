@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Param,
   Post,
@@ -9,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role } from '@warkop-yareh/database';
+import { isFeatureEnabled } from '@warkop-yareh/types';
 import {
   assertBranchAccess,
   resolveManagedBranch,
@@ -60,6 +62,9 @@ export class ShiftController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: OpenShiftDto,
   ) {
+    if (!isFeatureEnabled('OPERATIONS', process.env)) {
+      throw new ForbiddenException('Opening shifts is not available');
+    }
     const branchId = this.requireBranch(
       resolveManagedBranch(user, body.branchId),
     );

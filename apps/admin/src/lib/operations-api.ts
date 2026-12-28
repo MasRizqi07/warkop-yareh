@@ -144,12 +144,7 @@ export async function getAdminProfile(): Promise<AdminUser> {
 
 const GLOBAL_BRANCH_ROLES = new Set(['ADMIN', 'SUPERADMIN']);
 const BRANCH_UPDATE_ROLES = new Set(['ADMIN', 'OWNER', 'SUPERADMIN']);
-const MANAGEMENT_ROLES = new Set([
-  'MANAGER',
-  'ADMIN',
-  'OWNER',
-  'SUPERADMIN',
-]);
+const MANAGEMENT_ROLES = new Set(['MANAGER', 'ADMIN', 'OWNER', 'SUPERADMIN']);
 
 export function resolveOperationalBranchScope(
   user: AdminUser,
@@ -226,7 +221,7 @@ export async function updateBranch(
       | 'weekdayHours'
       | 'weekendHours'
     >
-  >
+  > & { expectedCapacity?: number | null }
 ): Promise<BranchRecord> {
   return (
     await apiFetch<Envelope<BranchRecord>>(`/branches/${branchId}`, {
@@ -263,7 +258,7 @@ export async function updateBranchProduct(
       | 'leadTimeHours'
       | 'burnRatePerDay'
     >
-  >
+  > & { expectedInventoryUpdatedAt?: string | null }
 ): Promise<BranchProductRecord> {
   return (
     await apiFetch<Envelope<BranchProductRecord>>(
@@ -331,7 +326,7 @@ export async function createCampaign(
 
 export async function updateCampaign(
   campaignId: string,
-  input: CampaignInput
+  input: CampaignInput & { expectedUpdatedAt: string }
 ): Promise<MarketingCampaign> {
   return (
     await apiFetch<Envelope<MarketingCampaign>>(

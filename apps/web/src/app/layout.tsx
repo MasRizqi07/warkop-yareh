@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from 'next';
-import { Plus_Jakarta_Sans, Inter, JetBrains_Mono } from 'next/font/google';
+import { Plus_Jakarta_Sans, Karla, Fraunces } from 'next/font/google';
 import './globals.css';
+import './board.css';
+import { customer } from '@/lib/feature-flags';
 import { Providers } from './providers';
 import { SITE } from '@/lib/constants';
 import { UniversalHeader } from '@/components/layout/UniversalHeader';
@@ -24,20 +26,20 @@ const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ['latin'],
 });
 
-const inter = Inter({
+const karla = Karla({
   variable: '--font-body-google',
   subsets: ['latin'],
 });
 
-const jetBrainsMono = JetBrains_Mono({
-  variable: '--font-mono-google',
+const display = Fraunces({
+  variable: '--font-poster',
   subsets: ['latin'],
 });
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE.url),
   title: {
-    default: `${SITE.name} — ${SITE.tagline}`,
+    default: `${SITE.name} Surabaya | ${SITE.tagline}`,
     template: `%s | ${SITE.name}`,
   },
   description: SITE.description,
@@ -57,12 +59,12 @@ export const metadata: Metadata = {
     locale: 'id_ID',
     url: SITE.url,
     siteName: SITE.name,
-    title: `${SITE.name} — ${SITE.tagline}`,
+    title: `${SITE.name} Surabaya | ${SITE.tagline}`,
     description: SITE.description,
   },
   twitter: {
     card: 'summary',
-    title: `${SITE.name} — ${SITE.tagline}`,
+    title: `${SITE.name} Surabaya | ${SITE.tagline}`,
     description: SITE.description,
   },
   robots: {
@@ -95,12 +97,13 @@ export default function RootLayout({
   return (
     <html
       lang="id"
-      className="dark"
-      data-theme="dark"
+      className="light"
+      data-theme="light"
       data-scroll-behavior="smooth"
       suppressHydrationWarning
     >
       <head>
+        <script dangerouslySetInnerHTML={{ __html: `try{if(JSON.parse(localStorage.getItem("warkop-theme"))?.state?.isDark===true){document.documentElement.dataset.theme="dark";document.documentElement.className="dark"}}catch{}` }} />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
@@ -110,7 +113,7 @@ export default function RootLayout({
         />
       </head>
       <body
-        className={`${plusJakartaSans.variable} ${inter.variable} ${jetBrainsMono.variable} min-h-screen bg-canvas-obsidian text-on-surface antialiased selection:bg-primary-container selection:text-on-primary-container`}
+        className={`${plusJakartaSans.variable} ${karla.variable} ${display.variable} min-h-screen bg-canvas-obsidian text-on-surface antialiased selection:bg-primary-container selection:text-on-primary-container`}
       >
         <Providers>
           <a href="#main-content" className="skip-link">
@@ -119,7 +122,7 @@ export default function RootLayout({
           <PwaRegister />
           <UniversalHeader />
           {children}
-          <CartDrawer />
+          {customer.checkout && <CartDrawer />}
           <PwaBottomDock />
         </Providers>
       </body>

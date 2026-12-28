@@ -13,7 +13,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { OrderStatus, Role } from '@warkop-yareh/database';
+import { OrderStatus, OrderType, Role } from '@warkop-yareh/database';
 import { OrderingService } from '../../application/services/ordering.service';
 import { paginate } from '../../../../common/interfaces/paginated-response.interface';
 import {
@@ -54,6 +54,38 @@ const BRANCH_ORDER_ROLES: readonly Role[] = [
 export class OrdersController {
   constructor(private readonly orderingService: OrderingService) {}
 
+  private resolveOrderScope(user: AuthenticatedUser, body: CreateOrderDto) {
+    const isGlobal = this.hasRole(user, GLOBAL_ORDER_ROLES);
+    if (isGlobal || this.hasRole(user, BRANCH_ORDER_ROLES)) {
+      if (!isFeatureEnabled('OPERATIONS', process.env)) {
+        throw new ForbiddenException('Staff ordering is not available');
+      }
+      return {
+        branchId: isGlobal ? body.branchId : this.requireAssignedBranch(user),
+        userId: body.userId,
+        customer: false,
+      };
+    }
+    if (
+      !isFeatureEnabled('PUBLIC_ORDERING', process.env) ||
+      !isFeatureEnabled('ONLINE_PAYMENT', process.env)
+    ) {
+      throw new ForbiddenException('Public ordering is not available');
+    }
+    if (body.voucherCode || body.loyaltyPointsUsed) {
+      throw new ForbiddenException(
+        'Unverified promotional redemption is unavailable',
+      );
+    }
+    if (
+      (body.tableId || body.type !== OrderType.TAKE_AWAY) &&
+      !isFeatureEnabled('TABLE_ORDERING', process.env)
+    ) {
+      throw new ForbiddenException('Table ordering is not available');
+    }
+    return { branchId: body.branchId, userId: user.id, customer: true };
+  }
+
   @Post()
   @ApiOperation({ summary: 'Create a new order' })
   async createOrder(
@@ -66,38 +98,19 @@ export class OrdersController {
       throw new BadRequestException('Idempotency-Key header is required');
     }
 
-    const isGlobal = this.hasRole(user, GLOBAL_ORDER_ROLES);
-    const isBranchOperator = this.hasRole(user, BRANCH_ORDER_ROLES);
-    if (
-      !isGlobal &&
-      !isBranchOperator &&
-      !isFeatureEnabled('PUBLIC_ORDERING', process.env)
-    ) {
-      throw new ForbiddenException('Public ordering is not available');
-    }
-    if (
-      !isGlobal &&
-      !isBranchOperator &&
-      (body.voucherCode || body.loyaltyPointsUsed)
-    ) {
-      throw new ForbiddenException(
-        'Unverified promotional redemption is unavailable',
+    const { branchId, userId, customer } = this.resolveOrderScope(user, body);
+    if (!Number.isSafeInteger(body.expectedTotal)) {
+      throw new BadRequestException(
+        'Confirm the checkout quote before ordering',
       );
     }
     if (
-      !isGlobal &&
-      !isBranchOperator &&
-      body.tableId &&
-      !isFeatureEnabled('TABLE_ORDERING', process.env)
+      customer &&
+      body.type !== OrderType.TAKE_AWAY &&
+      !body.tableId?.trim()
     ) {
-      throw new ForbiddenException('Table ordering is not available');
+      throw new BadRequestException('A table is required for dine-in');
     }
-    const branchId = isGlobal
-      ? body.branchId
-      : isBranchOperator
-        ? this.requireAssignedBranch(user)
-        : body.branchId;
-    const userId = isGlobal || isBranchOperator ? body.userId : user.id;
 
     const order = await this.orderingService.createOrder({
       userId,
@@ -124,38 +137,10 @@ export class OrdersController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: CreateOrderDto,
   ) {
-    const isGlobal = this.hasRole(user, GLOBAL_ORDER_ROLES);
-    const isBranchOperator = this.hasRole(user, BRANCH_ORDER_ROLES);
-    if (
-      !isGlobal &&
-      !isBranchOperator &&
-      !isFeatureEnabled('PUBLIC_ORDERING', process.env)
-    ) {
-      throw new ForbiddenException('Public ordering is not available');
-    }
-    if (
-      !isGlobal &&
-      !isBranchOperator &&
-      (body.voucherCode || body.loyaltyPointsUsed)
-    ) {
-      throw new ForbiddenException(
-        'Unverified promotional redemption is unavailable',
-      );
-    }
-    if (
-      !isGlobal &&
-      !isBranchOperator &&
-      body.tableId &&
-      !isFeatureEnabled('TABLE_ORDERING', process.env)
-    ) {
-      throw new ForbiddenException('Table ordering is not available');
-    }
-    const branchId = isBranchOperator
-      ? this.requireAssignedBranch(user)
-      : body.branchId;
+    const { branchId, userId } = this.resolveOrderScope(user, body);
     return {
       data: await this.orderingService.quoteOrder({
-        userId: isGlobal || isBranchOperator ? body.userId : user.id,
+        userId,
         actorId: user.id,
         branchId,
         items: body.items,

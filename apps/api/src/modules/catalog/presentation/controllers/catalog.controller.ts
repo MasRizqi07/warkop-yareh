@@ -173,6 +173,7 @@ export class CatalogController {
         body.status,
         user.id,
         body.sourceReferenceId,
+        body.expectedUpdatedAt,
       ),
     };
   }
@@ -189,7 +190,11 @@ export class CatalogController {
     @Body() body: ReplaceCustomizationsDto,
   ) {
     return {
-      data: await this.catalogService.replaceCustomizations(id, body.groups),
+      data: await this.catalogService.replaceCustomizations(
+        id,
+        body.groups,
+        body.expectedUpdatedAt,
+      ),
     };
   }
 

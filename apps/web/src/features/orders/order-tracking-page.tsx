@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { customer } from '@/lib/feature-flags';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -116,7 +117,7 @@ export default function OrderTrackingPage() {
           <Link href="/orders" className="text-sm text-text-muted">
             Riwayat pesanan
           </Link>
-          <h1 className="mt-3 text-3xl font-bold">Your Sanctuary Brew</h1>
+          <h1 className="mt-3 text-3xl font-bold">Lacak pesanan</h1>
           <p className="mt-2 text-text-muted">Ikuti pesanan dari bar hingga siap dinikmati.</p>
         </div>
         <Coffee className="h-10 w-10 text-accent-amber" />
@@ -188,7 +189,7 @@ export default function OrderTrackingPage() {
                     <p className="mt-2 text-sm text-text-muted">{paymentFeedback.detail}</p>
                   </div>
                 </div>
-                {paymentFeedback.canInitializePayment && (
+                {customer.checkout && paymentFeedback.canInitializePayment && (
                   <div className="mt-4">
                     <Button disabled={payment.isPending} onClick={() => payment.mutate()}>
                       {payment.isPending ? 'Menyiapkan pembayaran...' : `Bayar ${rupiah(order.total)}`}
@@ -216,7 +217,7 @@ export default function OrderTrackingPage() {
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <h2 className="flex items-center gap-2 text-xl font-semibold">
                   <Receipt className="text-accent-amber" />
-                  Digital Receipt
+                  Struk digital
                 </h2>
                 <Button variant="secondary" onClick={receipt}>
                   <Download className="h-4 w-4" />

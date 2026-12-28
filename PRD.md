@@ -1,6 +1,11 @@
-# PRODUCT REQUIREMENTS DOCUMENT
-# WARKOP YA'REH DIGITAL PLATFORM
-## Version 3.0 — Reality-First Production Product
+# Persyaratan produk Warkop Ya'reh
+
+[README](README.md) · [Rencana implementasi](IMPLEMENTATION_PLAN.md) · [Galeri](docs/screenshots/README.md) · [Hasil lokal](docs/release/LOCAL_QA.md)
+
+> [!NOTE]
+> Dokumen versi 3 mencatat arah produk pada Oktober 2026. Periksa [fakta bisnis](docs/business/BUSINESS_TRUTH.md) dan [daftar persetujuan pemilik](docs/phase-completion/OWNER_DATA_CHECKLIST.md) sebelum menerbitkan perubahan. Transaksi publik tetap mati.
+
+## Versi 3.0
 
 **Status:** Approved Product Direction
 **Date:** October 2026

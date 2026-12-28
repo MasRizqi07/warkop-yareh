@@ -266,6 +266,29 @@ describe('OrderingService', () => {
     expect(repository.createOrder).not.toHaveBeenCalled();
   });
 
+  it('checks stock across all lines of a quote without reserving it', async () => {
+    repository.getAvailableProductsByIds.mockResolvedValue([
+      {
+        id: 'prod-1',
+        name: 'Latte',
+        unitPrice: 20000,
+        customizations: [],
+        stockQuantity: 1,
+        stockUnit: 'pcs',
+      },
+    ]);
+    await expect(
+      service.quoteOrder({
+        branchId: 'branch-1',
+        items: [
+          { productId: 'prod-1', quantity: 1 },
+          { productId: 'prod-1', quantity: 1, notes: 'Extra hot' },
+        ],
+      }),
+    ).rejects.toThrow('Insufficient stock');
+    expect(repository.createOrder).not.toHaveBeenCalled();
+  });
+
   it('adds only customization prices configured in the catalog', async () => {
     repository.getAvailableProductsByIds.mockResolvedValue([
       {

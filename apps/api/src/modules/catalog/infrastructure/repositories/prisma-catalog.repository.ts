@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import {
   Prisma,
   ProductPublicationStatus,
@@ -147,6 +148,7 @@ export class PrismaCatalogRepository implements ICatalogRepository {
 
   async createMenuEvidence(data: {
     productId: string;
+    expectedUpdatedAt: Date;
     sourceType: SourceType;
     sourceName: string;
     referenceUrl?: string;
@@ -154,8 +156,20 @@ export class PrismaCatalogRepository implements ICatalogRepository {
     capturedAt: Date;
     actorId: string;
   }) {
-    return this.prisma.$transaction(async (tx) => {
+    return this.prisma.withTenantTransaction(async (tx) => {
+      const current = await tx.$queryRaw<
+        { id: string }[]
+      >`SELECT id FROM products
+        WHERE id = ${data.productId} AND "updatedAt" = ${data.expectedUpdatedAt}
+        AND "publicationStatus" = 'REVIEW' AND "deletedAt" IS NULL FOR UPDATE`;
+      if (current.length !== 1)
+        throw new ConflictException(
+          'Reload the product before recording evidence',
+        );
       const snapshot = await this.menuSnapshot(tx, data.productId);
+      // Bind the mutable fact to this exact source, not an older attached reference.
+      const sourceReferenceId = randomUUID();
+      const value = JSON.stringify({ sourceReferenceId, snapshot });
       const fact = await tx.businessFact.upsert({
         where: {
           domain_entityKey: { domain: 'menu', entityKey: data.productId },
@@ -164,14 +178,14 @@ export class PrismaCatalogRepository implements ICatalogRepository {
           domain: 'menu',
           entityKey: data.productId,
           claim: `Menu identity, price and branch availability verified for ${snapshot.name}`,
-          value: JSON.stringify(snapshot),
+          value,
           confidence: FactConfidence.VERIFIED,
           capturedAt: data.capturedAt,
           lastVerifiedAt: new Date(),
         },
         update: {
           claim: `Menu identity, price and branch availability verified for ${snapshot.name}`,
-          value: JSON.stringify(snapshot),
+          value,
           confidence: FactConfidence.VERIFIED,
           capturedAt: data.capturedAt,
           lastVerifiedAt: new Date(),
@@ -179,6 +193,7 @@ export class PrismaCatalogRepository implements ICatalogRepository {
       });
       return tx.sourceReference.create({
         data: {
+          id: sourceReferenceId,
           factId: fact.id,
           sourceType: data.sourceType,
           name: data.sourceName,
@@ -197,8 +212,10 @@ export class PrismaCatalogRepository implements ICatalogRepository {
       name: string;
       options: Array<{ label: string; price: number }>;
     }>,
+    expectedUpdatedAt: Date,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    return this.prisma.withTenantTransaction(async (tx) => {
+      await this.lockRevision(tx, productId, expectedUpdatedAt);
       await tx.productCustomization.deleteMany({ where: { productId } });
       for (const group of groups) {
         await tx.productCustomization.create({
@@ -234,10 +251,18 @@ export class PrismaCatalogRepository implements ICatalogRepository {
     });
   }
 
-  async isVerifiedSource(sourceReferenceId: string, productId: string) {
-    const source = await this.prisma.sourceReference.findFirst({
+  async isVerifiedSource(
+    sourceReferenceId: string,
+    productId: string,
+    client: Prisma.TransactionClient | DatabaseService = this.prisma,
+  ) {
+    const source = await client.sourceReference.findFirst({
       where: {
         id: sourceReferenceId,
+        sourceType: {
+          in: [SourceType.PRIMARY_OPERATOR, SourceType.DIRECT_PHYSICAL_AUDIT],
+        },
+        capturedAt: { lte: new Date() },
         fact: {
           confidence: FactConfidence.VERIFIED,
           domain: 'menu',
@@ -247,9 +272,9 @@ export class PrismaCatalogRepository implements ICatalogRepository {
       select: { fact: { select: { value: true } } },
     });
     if (!source) return false;
+    const snapshot = await this.menuSnapshot(client, productId);
     return (
-      source.fact.value ===
-      JSON.stringify(await this.menuSnapshot(this.prisma, productId))
+      source.fact.value === JSON.stringify({ sourceReferenceId, snapshot })
     );
   }
 
@@ -261,9 +286,14 @@ export class PrismaCatalogRepository implements ICatalogRepository {
       where: { id: productId },
       select: {
         name: true,
+        description: true,
         price: true,
         image: true,
         categoryId: true,
+        customizations: {
+          select: { name: true, options: true },
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        },
         branchProducts: {
           where: { isAvailable: true },
           select: { branchId: true, priceOverride: true },
@@ -289,16 +319,50 @@ export class PrismaCatalogRepository implements ICatalogRepository {
     expectedStatus: ProductPublicationStatus,
     data: {
       publicationStatus: ProductPublicationStatus;
+      expectedUpdatedAt: Date;
       sourceReferenceId?: string | null;
       verifiedAt?: Date | null;
       verifiedById?: string | null;
       publishedAt?: Date | null;
     },
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    const { expectedUpdatedAt, ...fields } = data;
+    return this.prisma.withTenantTransaction(async (tx) => {
+      await this.lockRevision(tx, id, expectedUpdatedAt);
+      if (
+        fields.publicationStatus === ProductPublicationStatus.VERIFIED ||
+        fields.publicationStatus === ProductPublicationStatus.PUBLISHED
+      ) {
+        const product = await tx.product.findUniqueOrThrow({
+          where: { id },
+          select: {
+            sourceReferenceId: true,
+            isActive: true,
+            category: { select: { isActive: true } },
+            branchProducts: {
+              where: {
+                isAvailable: true,
+                branch: { isActive: true, deletedAt: null },
+              },
+              take: 1,
+              select: { id: true },
+            },
+          },
+        });
+        const source = fields.sourceReferenceId ?? product.sourceReferenceId;
+        if (!source || !(await this.isVerifiedSource(source, id, tx)))
+          return null;
+        if (
+          fields.publicationStatus === ProductPublicationStatus.PUBLISHED &&
+          (!product.isActive ||
+            !product.category.isActive ||
+            !product.branchProducts.length)
+        )
+          return null;
+      }
       const changed = await tx.product.updateMany({
         where: { id, publicationStatus: expectedStatus },
-        data,
+        data: fields,
       });
       if (changed.count !== 1) return null;
       return tx.product.findUniqueOrThrow({
@@ -382,18 +446,36 @@ export class PrismaCatalogRepository implements ICatalogRepository {
     });
   }
 
-  async updateProduct(id: string, data: UpdateCatalogProductInput) {
-    return this.prisma.product.update({
-      where: { id },
-      data: {
-        ...data,
-        publicationStatus: ProductPublicationStatus.DRAFT,
-        sourceReferenceId: null,
-        verifiedAt: null,
-        verifiedById: null,
-        publishedAt: null,
-      },
-      include: { category: true, customizations: true, reviews: true },
+  private async lockRevision(
+    tx: Prisma.TransactionClient,
+    id: string,
+    revision: Date,
+  ) {
+    const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM products
+      WHERE id = ${id} AND "updatedAt" = ${revision} AND "deletedAt" IS NULL FOR UPDATE`;
+    if (rows.length !== 1)
+      throw new ConflictException('Product changed. Reload before editing.');
+  }
+
+  async updateProduct(
+    id: string,
+    data: UpdateCatalogProductInput,
+    expectedUpdatedAt: Date,
+  ) {
+    return this.prisma.withTenantTransaction(async (tx) => {
+      await this.lockRevision(tx, id, expectedUpdatedAt);
+      return tx.product.update({
+        where: { id },
+        data: {
+          ...data,
+          publicationStatus: ProductPublicationStatus.DRAFT,
+          sourceReferenceId: null,
+          verifiedAt: null,
+          verifiedById: null,
+          publishedAt: null,
+        },
+        include: { category: true, customizations: true, reviews: true },
+      });
     });
   }
 
@@ -402,7 +484,8 @@ export class PrismaCatalogRepository implements ICatalogRepository {
     productId: string,
     isAvailable: boolean,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    return this.prisma.withTenantTransaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM products WHERE id = ${productId} FOR UPDATE`;
       const result = await tx.branchProduct.upsert({
         where: { branchId_productId: { branchId, productId } },
         update: { isAvailable },
@@ -430,12 +513,27 @@ export class PrismaCatalogRepository implements ICatalogRepository {
     branchId: string,
     productId: string,
     data: UpdateBranchProductInput,
+    expectedInventoryUpdatedAt?: Date | null,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    return this.prisma.withTenantTransaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM products WHERE id = ${productId} FOR UPDATE`;
+      if (expectedInventoryUpdatedAt !== undefined) {
+        const [row] = await tx.$queryRaw<
+          { inventoryUpdatedAt: Date | null }[]
+        >`SELECT "inventoryUpdatedAt" FROM branch_products WHERE "branchId" = ${branchId} AND "productId" = ${productId} FOR UPDATE`;
+        if (
+          row?.inventoryUpdatedAt?.getTime() !==
+          expectedInventoryUpdatedAt?.getTime()
+        ) {
+          throw new ConflictException(
+            'Inventory changed. Reload before editing.',
+          );
+        }
+      }
       const result = await tx.branchProduct.upsert({
         where: { branchId_productId: { branchId, productId } },
         update: data,
-        create: { branchId, productId, ...data },
+        create: { branchId, productId, isAvailable: false, ...data },
         include: {
           product: { include: { category: true } },
           branch: true,

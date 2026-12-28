@@ -3,12 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export function formatRupiah(value: number | string | null | undefined) {
-  const numeric = typeof value === 'string' ? Number(value) : (value ?? 0);
+  if (value == null || (typeof value === 'string' && !value.trim()))
+    return 'Belum ada';
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return 'Tidak valid';
   return new Intl.NumberFormat('id-ID', {
     style: 'currency',
     currency: 'IDR',
     maximumFractionDigits: 0,
-  }).format(Number.isFinite(numeric) ? numeric : 0);
+  }).format(numeric);
 }
 
 export function formatDateTime(value: string | Date) {
@@ -59,11 +62,15 @@ export function Notice({
 }) {
   const colors = {
     info: 'border-border-subtle bg-surface-card text-text-secondary',
-    success: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+    success:
+      'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
     error: 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300',
   };
   return (
-    <p role={tone === 'error' ? 'alert' : 'status'} className={`rounded-xl border px-4 py-3 text-sm ${colors[tone]}`}>
+    <p
+      role={tone === 'error' ? 'alert' : 'status'}
+      className={`rounded-xl border px-4 py-3 text-sm ${colors[tone]}`}
+    >
       {children}
     </p>
   );
@@ -83,29 +90,49 @@ export function DataPanel({
   children: React.ReactNode;
 }) {
   if (loading) {
-    return <div role="status" className="rounded-2xl border border-border-subtle bg-surface-card p-10 text-center text-text-secondary">Memuat data terbaru…</div>;
+    return (
+      <div
+        role="status"
+        className="rounded-2xl border border-border-subtle bg-surface-card p-10 text-center text-text-secondary"
+      >
+        Memuat data terbaru…
+      </div>
+    );
   }
   if (error) {
     return (
       <div className="rounded-2xl border border-red-500/30 bg-red-500/5 p-8 text-center">
-        <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>
-        <button type="button" onClick={onRetry} className="mt-4 rounded-lg border border-border-subtle px-4 py-2 text-sm font-semibold">Coba lagi</button>
+        <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+          {error}
+        </p>
+        <button
+          type="button"
+          onClick={onRetry}
+          className="mt-4 rounded-lg border border-border-subtle px-4 py-2 text-sm font-semibold"
+        >
+          Coba lagi
+        </button>
       </div>
     );
   }
   if (empty) {
-    return <div className="rounded-2xl border border-dashed border-border-subtle bg-surface-card p-10 text-center text-sm text-text-secondary">Belum ada data yang cocok.</div>;
+    return (
+      <div className="rounded-2xl border border-dashed border-border-subtle bg-surface-card p-10 text-center text-sm text-text-secondary">
+        Belum ada data yang cocok.
+      </div>
+    );
   }
   return <>{children}</>;
 }
 
 export function useAsyncResource<T>(
   loader: () => Promise<T>,
-  dependencyKey: string | number = '',
+  dependencyKey: string | number = ''
 ) {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [loadedKey, setLoadedKey] = useState(dependencyKey);
   const requestId = useRef(0);
   const loaderRef = useRef(loader);
 
@@ -115,6 +142,8 @@ export function useAsyncResource<T>(
 
   const reload = useCallback(async () => {
     const currentRequest = ++requestId.current;
+    setLoadedKey(dependencyKey);
+    setData(null);
     setLoading(true);
     setError(null);
     try {
@@ -122,12 +151,16 @@ export function useAsyncResource<T>(
       if (requestId.current === currentRequest) setData(result);
     } catch (reason) {
       if (requestId.current === currentRequest) {
-        setError(reason instanceof Error ? reason.message : 'Permintaan gagal diproses.');
+        setError(
+          reason instanceof Error
+            ? reason.message
+            : 'Permintaan gagal diproses.'
+        );
       }
     } finally {
       if (requestId.current === currentRequest) setLoading(false);
     }
-  }, []);
+  }, [dependencyKey]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void reload(), 0);
@@ -137,7 +170,14 @@ export function useAsyncResource<T>(
     };
   }, [dependencyKey, reload]);
 
-  return { data, setData, loading, error, reload };
+  const changing = loadedKey !== dependencyKey;
+  return {
+    data: changing ? null : data,
+    setData,
+    loading: changing || loading,
+    error: changing ? null : error,
+    reload,
+  };
 }
 
 export const fieldClass =

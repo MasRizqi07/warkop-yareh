@@ -7,6 +7,7 @@ import {
   Post,
 } from '@nestjs/common';
 import { isFeatureEnabled } from '@warkop-yareh/types';
+import { OrderType } from '@warkop-yareh/database';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '../../../../common/decorators/public.decorator';
 import { OrderingService } from '../../application/services/ordering.service';
@@ -25,10 +26,16 @@ export class GuestOrderQuotesController {
       'Calculate public branch prices and fees without account-specific discounts',
   })
   async quote(@Body() body: GuestOrderQuoteDto) {
-    if (!isFeatureEnabled('PUBLIC_ORDERING', process.env)) {
+    if (
+      !isFeatureEnabled('PUBLIC_ORDERING', process.env) ||
+      !isFeatureEnabled('ONLINE_PAYMENT', process.env)
+    ) {
       throw new ForbiddenException('Public ordering is not available');
     }
-    if (body.tableId && !isFeatureEnabled('TABLE_ORDERING', process.env)) {
+    if (
+      (body.tableId || body.type !== OrderType.TAKE_AWAY) &&
+      !isFeatureEnabled('TABLE_ORDERING', process.env)
+    ) {
       throw new ForbiddenException('Table ordering is not available');
     }
     return {

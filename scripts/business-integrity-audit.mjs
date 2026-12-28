@@ -14,7 +14,7 @@ import path from 'node:path';
 import process from 'node:process';
 
 const ROOT_DIR = process.cwd();
-const { VERIFIED_BRANCHES, FEATURE_FLAGS } = await import('../packages/types/index.ts');
+const { VERIFIED_BRANCHES, FEATURE_FLAGS, isFeatureEnabled } = await import('../packages/types/index.ts');
 
 function check(title, assertion) {
   try {
@@ -208,20 +208,37 @@ function runAudit() {
     );
   });
 
-  run("Global marketing metadata and footer contain no speculative service claims", () => {
-    const files = ['apps/web/src/app/layout.tsx', 'apps/web/src/components/layout/footer.tsx'];
+  run("Public metadata, PWA, footer and marketing segments use verified scope", () => {
+    const files = [
+      'apps/web/src/app/layout.tsx',
+      'apps/web/src/components/layout/footer.tsx',
+      'apps/web/src/app/manifest.ts',
+      'apps/web/src/app/offline/page.tsx',
+      'apps/web/public/offline.html',
+      'apps/admin/src/app/(dashboard)/marketing/page.tsx',
+    ];
     return files.every(file => !/coworking|specialty|single origin|acceptsReservations|servesCuisine|loyalty|workspace|reservasi|komunitas/i.test(readFileSync(path.join(ROOT_DIR, file), 'utf8')));
   });
   run("Production catalog cannot accidentally display browser fixtures", () => {
     const menu = readFileSync(path.join(ROOT_DIR, 'apps/web/src/app/(marketing)/menu/page.tsx'), 'utf8');
     const config = readFileSync(path.join(ROOT_DIR, 'apps/web/next.config.mjs'), 'utf8');
+    const isolation = readFileSync(path.join(ROOT_DIR, 'apps/web/src/lib/test-catalog.ts'), 'utf8');
     return menu.includes('catalog.data?.products') &&
       !menu.includes('Browser Test Latte') &&
-      menu.includes('TEST_CATALOG_ENABLED') &&
-      menu.includes('runtimeBranches.map') &&
+      /TEST_CATALOG_ENABLED\s*\?\s*runtimeBranches\.map/.test(menu) &&
+      /:\s*VERIFIED_BRANCHES\.map/.test(menu) &&
+      isolation.includes("process.env.NEXT_PUBLIC_TEST_CATALOG === 'true'") &&
       config.includes('process.env.VERCEL') &&
       config.includes('/warkop_audit') &&
       config.includes('127.0.0.1');
+  });
+  run('Customer menu requires ordering and online payment to offer checkout', () => {
+    const menu = readFileSync(path.join(ROOT_DIR, 'apps/web/src/app/(marketing)/menu/page.tsx'), 'utf8');
+    const flags = readFileSync(path.join(ROOT_DIR, 'apps/web/src/lib/feature-flags.ts'), 'utf8');
+    return menu.includes('customer.checkout') && !menu.includes('PUBLIC_ORDERING_ENABLED') &&
+      /checkout\s*=\s*flags\.PUBLIC_ORDERING\s*&&\s*flags\.ONLINE_PAYMENT/.test(flags) &&
+      flags.includes('PUBLIC_ORDERING: PUBLIC_ORDERING_ENABLED') &&
+      flags.includes('ONLINE_PAYMENT: ONLINE_PAYMENT_ENABLED');
   });
   run("Gallery publication starts unverified and requires primary dated evidence", () => {
     const schema = readFileSync(path.join(ROOT_DIR, 'packages/database/prisma/schema.prisma'), 'utf8');
@@ -251,7 +268,8 @@ function runAudit() {
   run('Feature flags default off and public order types reject unsupported modes', () => {
     const service = readFileSync(path.join(ROOT_DIR, 'apps/api/src/modules/ordering/application/services/ordering.service.ts'), 'utf8');
     const controller = readFileSync(path.join(ROOT_DIR, 'apps/api/src/modules/ordering/presentation/controllers/orders.controller.ts'), 'utf8');
-    return FEATURE_FLAGS.length === 6 && controller.includes("isFeatureEnabled('PUBLIC_ORDERING', process.env)") &&
+    return FEATURE_FLAGS.length === 6 && FEATURE_FLAGS.every(flag => !isFeatureEnabled(flag, {})) &&
+      controller.includes("isFeatureEnabled('PUBLIC_ORDERING', process.env)") &&
       service.includes('type !== OrderType.DINE_IN && type !== OrderType.TAKE_AWAY');
   });
 

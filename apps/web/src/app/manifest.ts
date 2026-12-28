@@ -2,10 +2,10 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Warkop Ya'reh — Specialty Coffee & Coworking",
+    name: "Warkop Ya'reh Surabaya",
     short_name: "Warkop Ya'reh",
     description:
-      'A Premium, Design-Driven Community Specialty Coffee Shop & Coworking Ecosystem.',
+      'Lihat menu dan rute ke cabang Jetis Kulon dan Prapen di Surabaya.',
     start_url: '/',
     display: 'standalone',
     background_color: '#14110e',

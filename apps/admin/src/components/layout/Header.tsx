@@ -1,74 +1,71 @@
-"use client";
+'use client';
 
-import React, { useState } from "react";
-import { useRouter } from "next/navigation";
-import { Menu, LogOut } from "lucide-react";
-import { adminLogout } from "@/lib/api";
-import { getAdminProfile } from "@/lib/operations-api";
-import { useAsyncResource } from "@/components/management/page-kit";
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Menu, LogOut, SunMoon } from 'lucide-react';
+import { useStaff } from '@/components/auth/admin-session-boundary';
+import { adminLogout } from '@/lib/api';
 
-interface HeaderProps {
-  onMenuClick?: () => void;
-}
-
-export function Header({ onMenuClick }: HeaderProps) {
+export function Header({
+  onMenuClick,
+  open,
+}: {
+  onMenuClick: () => void;
+  open: boolean;
+}) {
   const router = useRouter();
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const profile = useAsyncResource(getAdminProfile);
-  const initials = (profile.data?.name ?? 'Admin')
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join('');
-
-  async function handleLogout() {
-    setIsLoggingOut(true);
+  const [busy, setBusy] = useState(false);
+  const profile = useStaff();
+  async function signOut() {
+    setBusy(true);
     try {
       await adminLogout();
-    } finally {
-      router.replace("/login");
-      router.refresh();
+      router.replace('/login');
+    } catch {
+      router.replace('/login?logout=offline');
     }
   }
-
   return (
-    <header className="sticky top-0 z-30 flex min-w-0 items-center justify-between border-b border-[var(--border-subtle)] px-4 py-4 glass md:px-6">
-      <div className="flex min-w-0 items-center gap-4 lg:gap-6">
-        <button 
-          className="rounded-md p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] lg:hidden"
-          onClick={onMenuClick}
-          aria-label="Open Sidebar"
-        >
-          <Menu className="w-6 h-6" />
-        </button>
-        <h2 className="font-heading text-lg font-bold text-[var(--text-primary)] hidden sm:block">
-          Admin Terminal
-        </h2>
+    <header className="sticky top-0 z-30 flex min-w-0 flex-wrap items-center gap-3 border-b border-border-subtle bg-surface-card px-4 py-3 sm:px-6">
+      <button
+        className="flex items-center gap-2 lg:hidden"
+        onClick={onMenuClick}
+        aria-controls="staff-menu"
+        aria-expanded={open}
+      >
+        <Menu aria-hidden size={20} /> Menu
+      </button>
+      <div className="hidden min-w-0 flex-1 sm:block">
+        <p className="font-bold">{profile.name}</p>
+        <p className="text-sm text-text-secondary">
+          {profile.role}
+          {profile.branchId && ' · ' + profile.branchId}
+        </p>
       </div>
-
-      <div className="flex shrink-0 items-center gap-3 sm:gap-4 lg:gap-6">
-        <div className="flex items-center gap-2 text-[var(--text-secondary)] sm:gap-4">
-          <button
-            aria-label="Sign out"
-            className="rounded-full p-1 transition-colors hover:text-[var(--error-500)] focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] disabled:opacity-50"
-            disabled={isLoggingOut}
-            onClick={handleLogout}
-          >
-            <LogOut className="h-5 w-5" />
-          </button>
-        </div>
-        
-        <div className="hidden h-8 w-px bg-[var(--border-default)] sm:block"></div>
-        
-        <div className="flex items-center gap-3">
-          <div className="hidden text-right sm:block">
-            <p className="font-bold text-xs text-[var(--text-primary)] leading-none">{profile.loading ? 'Memuat profil…' : profile.data?.name ?? 'Profil tidak tersedia'}</p>
-            <p className="mt-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">{profile.data?.role ?? (profile.error ? 'API error' : 'Admin')}</p>
-          </div>
-          <div title={profile.error ?? profile.data?.email ?? 'Profil admin'} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border-brand)] bg-[var(--surface-tertiary)] font-mono text-xs font-bold text-[var(--color-primary)]">{initials || 'A'}</div>
-        </div>
-      </div>
+      <button
+        aria-label="Ganti tema terang atau gelap"
+        title="Ganti tema"
+        className="ml-auto grid place-items-center rounded-lg"
+        onClick={() => {
+          const light = document.documentElement.classList.toggle('light');
+          document.documentElement.classList.toggle('dark', !light);
+          document.documentElement.dataset.theme = light ? 'light' : 'dark';
+          try {
+            localStorage.setItem('staff-theme', light ? 'light' : 'dark');
+          } catch {
+            /* Storage can be disabled. */
+          }
+        }}
+      >
+        <SunMoon aria-hidden size={20} />
+      </button>
+      <button
+        disabled={busy}
+        onClick={signOut}
+        className="flex items-center gap-2 rounded-lg border border-border-subtle px-3 text-sm font-semibold"
+      >
+        <LogOut aria-hidden size={17} /> {busy ? 'Keluar…' : 'Keluar'}
+      </button>
     </header>
   );
 }

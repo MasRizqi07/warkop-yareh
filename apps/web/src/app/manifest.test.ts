@@ -7,7 +7,8 @@ describe('PWA Manifest', () => {
   it('returns valid manifest metadata adhering to PWA specifications', () => {
     const data = manifest();
 
-    expect(data.name).toBe("Warkop Ya'reh — Specialty Coffee & Coworking");
+    expect(data.name).toBe("Warkop Ya'reh Surabaya");
+    expect(data.description).toContain('Jetis Kulon dan Prapen');
     expect(data.short_name).toBe("Warkop Ya'reh");
     expect(data.display).toBe('standalone');
     expect(data.start_url).toBe('/');

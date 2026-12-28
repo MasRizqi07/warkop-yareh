@@ -14,6 +14,8 @@ export interface ProductCustomizationDefinition {
 
 export interface PricedProduct {
   id: string;
+  stockQuantity?: number;
+  stockUnit?: string;
   name: string;
   unitPrice: number;
   customizations: ProductCustomizationDefinition[];

@@ -1,300 +1,164 @@
-name: CD — Staging & Production Delivery
-
-# Production schema changes and deployments are intentionally manual and guarded.
-# Application delivery and database mutation require explicit inputs.
+name: CD
 
 on:
   workflow_dispatch:
     inputs:
       target_environment:
-        description: 'Target environment'
+        description: Destination
         required: true
         type: choice
-        default: 'staging'
-        options:
-          - staging
-          - production
+        default: staging
+        options: [staging, production]
       service:
-        description: 'Service to deploy'
+        description: Service to deploy
         required: true
         type: choice
-        default: 'all'
-        options:
-          - all
-          - api
-          - web
-          - admin
-          - database-migration
+        default: all
+        options: [all, api, web, admin, database-migration]
       commit_sha:
-        description: 'Exact commit SHA to deploy (leave blank for latest)'
-        required: false
+        description: Full SHA of the selected main revision with successful CI
+        required: true
         type: string
-        default: ''
       confirmation:
-        description: 'Type DEPLOY-PROD for production deployment, or MIGRATE_PRODUCTION for production database migration'
+        description: Production requires DEPLOY-PROD for apps or MIGRATE_PRODUCTION for migrations
         required: false
         type: string
-        default: ''
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
-  group: cd-${{ github.workflow }}-${{ inputs.target_environment }}
+  group: cd-${{ inputs.target_environment }}
   cancel-in-progress: false
 
+env:
+  RELEASE_SHA: ${{ github.sha }}
+  TARGET: ${{ inputs.target_environment }}
+
 jobs:
-  # ============================================================================
-  # STAGING DEPLOYMENT
-  # ============================================================================
-  deploy-staging-api:
-    name: Deploy API (Staging — Railway)
+  preflight:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment: ${{ inputs.target_environment }}
-    if: ${{ inputs.target_environment == 'staging' && (inputs.service == 'all' || inputs.service == 'api') }}
+    timeout-minutes: 5
+    outputs:
+      services: ${{ steps.verify.outputs.services }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.commit_sha != '' && inputs.commit_sha || github.sha }}
-
-      - name: Deploy to Railway Staging
+      - name: Check approval and CI against the exact candidate
+        id: verify
         env:
-          RAILWAY_TOKEN: ${{ secrets['RAILWAY_TOKEN'] }}
-          RAILWAY_SERVICE_ID: ${{ secrets['RAILWAY_SERVICE_ID_API_STAGING'] }}
+          EXPECTED: ${{ inputs.commit_sha }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          SERVICE: ${{ inputs.service }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -z "$RAILWAY_TOKEN" ] || [ -z "$RAILWAY_SERVICE_ID" ]; then
-            echo "::error ::Missing RAILWAY_TOKEN or RAILWAY_SERVICE_ID_API_STAGING secret. See docs/deployment.md for setup instructions."
-            exit 1
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main && "$EXPECTED" == "$RELEASE_SHA" ]]
+          [[ "$TARGET" == staging || "$TARGET" == production ]]
+          if [[ "$TARGET" == production ]]; then
+            required=DEPLOY-PROD
+            if [[ "$SERVICE" == database-migration ]]; then required=MIGRATE_PRODUCTION; fi
+            [[ "$CONFIRMATION" == "$required" ]]
           fi
-          npx @railway/cli up -s "$RAILWAY_SERVICE_ID" --detach
+          conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=$RELEASE_SHA&per_page=1" --jq '.workflow_runs[0].conclusion')
+          [[ "$conclusion" == success ]] || { echo "::error::Main CI is not green for this SHA"; exit 1; }
+          case "$SERVICE" in
+            all) echo 'services=["api","admin","web"]' >> "$GITHUB_OUTPUT" ;;
+            api|web|admin|database-migration) echo "services=[\"$SERVICE\"]" >> "$GITHUB_OUTPUT" ;;
+            *) exit 1 ;;
+          esac
 
-  deploy-staging-web:
-    name: Deploy Web (Staging — Vercel Preview)
+  deliver:
+    name: ${{ inputs.target_environment }} / ${{ matrix.service }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    needs: preflight
+    timeout-minutes: 30
     environment: ${{ inputs.target_environment }}
-    if: ${{ inputs.target_environment == 'staging' && (inputs.service == 'all' || inputs.service == 'web') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.preflight.outputs.services) }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.commit_sha != '' && inputs.commit_sha || github.sha }}
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
         with:
           version: 9.0.0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 24
-          cache: 'pnpm'
+          node-version-file: .node-version
+          cache: pnpm
 
-      - name: Install Vercel CLI
-        run: pnpm dlx vercel --version
-
-      - name: Deploy apps/web to Vercel Preview
-        env:
-          VERCEL_TOKEN: ${{ secrets['VERCEL_TOKEN'] }}
-          VERCEL_ORG_ID: ${{ secrets['VERCEL_ORG_ID'] }}
-          VERCEL_PROJECT_ID: ${{ secrets['VERCEL_PROJECT_ID_WEB'] }}
+      - name: Install migration toolchain
+        if: matrix.service == 'database-migration'
         run: |
-          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
-            echo "::error ::Missing VERCEL_TOKEN, VERCEL_ORG_ID, or VERCEL_PROJECT_ID_WEB secret. See docs/deployment.md for setup instructions."
-            exit 1
-          fi
-          npx vercel pull --yes --environment=preview --token=$VERCEL_TOKEN
-          npx vercel build --token=$VERCEL_TOKEN
-          npx vercel deploy --prebuilt --token=$VERCEL_TOKEN
+          pnpm install --frozen-lockfile
+          pnpm --filter @warkop-yareh/database run db:generate
+      - name: Validate the approved database before migrating
+        if: matrix.service == 'database-migration'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PRODUCTION_MIGRATION_ENABLED: ${{ vars.PRODUCTION_MIGRATION_ENABLED }}
+          EXPECTED_DATABASE_HOST: ${{ vars.EXPECTED_DATABASE_HOST }}
+          EXPECTED_DATABASE_NAME: ${{ vars.EXPECTED_DATABASE_NAME }}
+        run: |
+          node scripts/validate-database-target.mjs "$TARGET"
+          pnpm --filter @warkop-yareh/database run db:migrate:deploy
 
-  deploy-staging-admin:
-    name: Deploy Admin (Staging — Vercel Preview)
+      - name: Deploy API
+        id: railway
+        if: matrix.service == 'api'
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          STAGING_SERVICE: ${{ secrets.RAILWAY_SERVICE_ID_API_STAGING }}
+          PRODUCTION_SERVICE: ${{ secrets.RAILWAY_SERVICE_ID_API_PROD }}
+          API_ORIGIN: ${{ vars.API_ORIGIN }}
+        run: |
+          set -euo pipefail
+          service="$STAGING_SERVICE"
+          if [[ "$TARGET" == production ]]; then service="$PRODUCTION_SERVICE"; fi
+          [[ -n "$RAILWAY_TOKEN" && -n "$service" && -n "$API_ORIGIN" ]]
+          printf "export const RELEASE_SHA = '%s';\n" "$RELEASE_SHA" > apps/api/src/release.ts
+          pnpm dlx @railway/cli up -s "$service" --detach
+          echo "url=$API_ORIGIN" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy frontend and capture immutable URL
+        id: vercel
+        if: matrix.service == 'web' || matrix.service == 'admin'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets[format('VERCEL_PROJECT_ID_{0}', matrix.service == 'web' && 'WEB' || 'ADMIN')] }}
+        run: |
+          set -euo pipefail
+          [[ -n "$VERCEL_TOKEN" && -n "$VERCEL_ORG_ID" && -n "$VERCEL_PROJECT_ID" ]]
+          scope=preview
+          flags=()
+          if [[ "$TARGET" == production ]]; then scope=production; flags=(--prod); fi
+          pnpm dlx vercel pull --yes --environment="$scope" --token="$VERCEL_TOKEN"
+          pnpm dlx vercel build "${flags[@]}" --token="$VERCEL_TOKEN"
+          url=$(pnpm dlx vercel deploy --prebuilt "${flags[@]}" --token="$VERCEL_TOKEN")
+          [[ "$url" =~ ^https://[A-Za-z0-9-]+\.vercel\.app/?$ ]]
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Verify service content and release identity
+        if: matrix.service != 'database-migration'
+        env:
+          SERVICE: ${{ matrix.service }}
+          DEPLOYMENT_URL: ${{ steps.vercel.outputs.url || steps.railway.outputs.url }}
+          PREVIEW_AUTOMATION_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          PUBLIC_WEB_ORIGIN: ${{ vars.PUBLIC_WEB_ORIGIN }}
+          PUBLIC_ADMIN_ORIGIN: ${{ vars.PUBLIC_ADMIN_ORIGIN }}
+        run: node scripts/verify-deployment.mjs
+
+  release-result:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment: ${{ inputs.target_environment }}
-    if: ${{ inputs.target_environment == 'staging' && (inputs.service == 'all' || inputs.service == 'admin') }}
+    needs: [preflight, deliver]
+    if: always()
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.commit_sha != '' && inputs.commit_sha || github.sha }}
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 9.0.0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: 'pnpm'
-
-      - name: Install Vercel CLI
-        run: pnpm dlx vercel --version
-
-      - name: Deploy apps/admin to Vercel Preview
+      - name: Reject skipped or failed delivery
         env:
-          VERCEL_TOKEN: ${{ secrets['VERCEL_TOKEN'] }}
-          VERCEL_ORG_ID: ${{ secrets['VERCEL_ORG_ID'] }}
-          VERCEL_PROJECT_ID: ${{ secrets['VERCEL_PROJECT_ID_ADMIN'] }}
-        run: |
-          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
-            echo "::error ::Missing VERCEL_TOKEN, VERCEL_ORG_ID, or VERCEL_PROJECT_ID_ADMIN secret. See docs/deployment.md for setup instructions."
-            exit 1
-          fi
-          npx vercel pull --yes --environment=preview --token=$VERCEL_TOKEN
-          npx vercel build --token=$VERCEL_TOKEN
-          npx vercel deploy --prebuilt --token=$VERCEL_TOKEN
-
-  # ============================================================================
-  # PRODUCTION DEPLOYMENT (STRICTLY MANUAL & GUARDED)
-  # ============================================================================
-  deploy-production-api:
-    name: Deploy API (Production — Railway)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    environment: ${{ inputs.target_environment }}
-    if: ${{ inputs.target_environment == 'production' && inputs.confirmation == 'DEPLOY-PROD' && (inputs.service == 'all' || inputs.service == 'api') }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.commit_sha != '' && inputs.commit_sha || github.sha }}
-
-      - name: Verify release approval
-        run: |
-          echo "Production deployment confirmed via manual token DEPLOY-PROD."
-
-      - name: Deploy API to Railway Production
-        env:
-          RAILWAY_TOKEN: ${{ secrets['RAILWAY_TOKEN'] }}
-          RAILWAY_SERVICE_ID: ${{ secrets['RAILWAY_SERVICE_ID_API_PROD'] }}
-        run: |
-          if [ -z "$RAILWAY_TOKEN" ] || [ -z "$RAILWAY_SERVICE_ID" ]; then
-            echo "::error ::Missing RAILWAY_TOKEN or RAILWAY_SERVICE_ID_API_PROD secret."
-            exit 1
-          fi
-          npx @railway/cli up -s "$RAILWAY_SERVICE_ID" --detach
-
-  deploy-production-web:
-    name: Deploy Web (Production — Vercel)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    environment: ${{ inputs.target_environment }}
-    if: ${{ inputs.target_environment == 'production' && inputs.confirmation == 'DEPLOY-PROD' && (inputs.service == 'all' || inputs.service == 'web') }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.commit_sha != '' && inputs.commit_sha || github.sha }}
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 9.0.0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: 'pnpm'
-
-      - name: Deploy apps/web to Vercel Production
-        env:
-          VERCEL_TOKEN: ${{ secrets['VERCEL_TOKEN'] }}
-          VERCEL_ORG_ID: ${{ secrets['VERCEL_ORG_ID'] }}
-          VERCEL_PROJECT_ID: ${{ secrets['VERCEL_PROJECT_ID_WEB'] }}
-        run: |
-          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
-            echo "::error ::Missing VERCEL_TOKEN, VERCEL_ORG_ID, or VERCEL_PROJECT_ID_WEB secret."
-            exit 1
-          fi
-          pnpm dlx vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
-          pnpm dlx vercel build --prod --token="$VERCEL_TOKEN"
-          pnpm dlx vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
-
-  deploy-production-admin:
-    name: Deploy Admin (Production — Vercel)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    environment: ${{ inputs.target_environment }}
-    if: ${{ inputs.target_environment == 'production' && inputs.confirmation == 'DEPLOY-PROD' && (inputs.service == 'all' || inputs.service == 'admin') }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.commit_sha != '' && inputs.commit_sha || github.sha }}
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 9.0.0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: 'pnpm'
-
-      - name: Deploy apps/admin to Vercel Production
-        env:
-          VERCEL_TOKEN: ${{ secrets['VERCEL_TOKEN'] }}
-          VERCEL_ORG_ID: ${{ secrets['VERCEL_ORG_ID'] }}
-          VERCEL_PROJECT_ID: ${{ secrets['VERCEL_PROJECT_ID_ADMIN'] }}
-        run: |
-          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
-            echo "::error ::Missing VERCEL_TOKEN, VERCEL_ORG_ID, or VERCEL_PROJECT_ID_ADMIN secret."
-            exit 1
-          fi
-          pnpm dlx vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
-          pnpm dlx vercel build --prod --token="$VERCEL_TOKEN"
-          pnpm dlx vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
-
-  # ============================================================================
-  # DATABASE MIGRATIONS (MANUAL APPROVAL ONLY)
-  # ============================================================================
-  migrate-database:
-    name: Run Database Migrations
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment: ${{ inputs.target_environment }}
-    if: ${{ (inputs.target_environment == 'staging' && inputs.service == 'database-migration') || (inputs.target_environment == 'production' && inputs.service == 'database-migration' && inputs.confirmation == 'MIGRATE_PRODUCTION') }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.commit_sha != '' && inputs.commit_sha || github.sha }}
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 9.0.0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: 'pnpm'
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Generate Prisma Client
-        run: pnpm --filter @warkop-yareh/database run db:generate
-
-      - name: Validate database target
-        env:
-          DATABASE_URL: ${{ secrets['DATABASE_URL'] }}
-        run: |
-          if [ "${{ inputs.target_environment }}" = "production" ]; then
-            node scripts/validate-database-target.mjs production
-          fi
-
-      - name: Run Database Migrations
-        env:
-          DATABASE_URL: ${{ secrets['DATABASE_URL'] }}
-        run: pnpm --filter @warkop-yareh/database run db:migrate:deploy
+          CHECK: ${{ needs.preflight.result }}
+          DELIVERY: ${{ needs.deliver.result }}
+        run: '[[ "$CHECK" == success && "$DELIVERY" == success ]]'

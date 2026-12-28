@@ -1,15 +1,11 @@
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
-const ADMIN_ROLES = new Set([
-  'STAFF',
-  'CASHIER',
-  'KITCHEN',
-  'MANAGER',
-  'ADMIN',
-  'OWNER',
-  'SUPERADMIN',
-]);
+import { canOpen } from './access';
+
+export const STAFF_SESSION_EVENT = 'staff-session-changed';
+let epoch = 0;
+let refreshing: Promise<string | null> | null = null;
 
 export interface AdminUser {
   id: string;
@@ -40,8 +36,18 @@ export function setAdminToken(token: string): void {
 }
 
 export function clearAdminToken(): void {
+  epoch++;
+  refreshing = null;
   if (typeof window !== 'undefined') {
     window.sessionStorage.removeItem('admin_access_token');
+  }
+}
+
+function notifyOtherTabs() {
+  try {
+    window.localStorage.setItem(STAFF_SESSION_EVENT, crypto.randomUUID());
+  } catch {
+    // Visibility changes still trigger a server check when storage is blocked.
   }
 }
 
@@ -66,6 +72,7 @@ async function boundedFetch(
   const timeout = AbortSignal.timeout(15_000);
   return fetch(url, {
     ...options,
+    cache: 'no-store',
     signal: options.signal
       ? AbortSignal.any([options.signal, timeout])
       : timeout,
@@ -91,7 +98,9 @@ export async function adminLogin(email: string, password: string) {
     throw new Error('The authentication response is incomplete');
   }
 
-  if (!ADMIN_ROLES.has(user.role)) {
+  clearAdminToken();
+  notifyOtherTabs();
+  if (!canOpen('/', user.role)) {
     await revokeUnauthorizedSession(accessToken);
     throw new Error('This account does not have admin portal access');
   }
@@ -100,7 +109,17 @@ export async function adminLogin(email: string, password: string) {
   return user;
 }
 
-async function refreshAdminToken(): Promise<string | null> {
+function refreshAdminToken(): Promise<string | null> {
+  if (!refreshing) {
+    const current = epoch;
+    refreshing = requestRefresh(current).finally(() => {
+      if (current === epoch) refreshing = null;
+    });
+  }
+  return refreshing;
+}
+
+async function requestRefresh(current: number): Promise<string | null> {
   const response = await boundedFetch(`${API_URL}/auth/refresh`, {
     method: 'POST',
     credentials: 'include',
@@ -110,7 +129,7 @@ async function refreshAdminToken(): Promise<string | null> {
 
   const data = (await response.json()) as LoginResponse;
   const accessToken = data.data?.accessToken;
-  if (!accessToken) return null;
+  if (!accessToken || current !== epoch) return null;
 
   setAdminToken(accessToken);
   return accessToken;
@@ -131,13 +150,16 @@ function redirectToLogin() {
 
 export async function adminLogout() {
   const token = getAdminToken();
+  clearAdminToken();
+  notifyOtherTabs();
   try {
     if (token) {
-      await boundedFetch(`${API_URL}/auth/logout`, {
+      const response = await boundedFetch(`${API_URL}/auth/logout`, {
         method: 'POST',
         credentials: 'include',
         headers: { Authorization: `Bearer ${token}` },
       });
+      if (!response.ok) throw new Error('Sesi belum dicabut.');
     }
   } finally {
     clearAdminToken();
@@ -148,7 +170,13 @@ export async function apiFetch<T = unknown>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
+  const current = epoch;
+  function assertCurrent() {
+    if (epoch !== current)
+      throw new Error('Sesi telah berubah. Muat ulang halaman.');
+  }
   let token = getAdminToken() || (await refreshAdminToken());
+  assertCurrent();
   if (!token) {
     redirectToLogin();
     throw new Error('Authentication required');
@@ -166,8 +194,11 @@ export async function apiFetch<T = unknown>(
     headers,
   });
 
+  assertCurrent();
   if (response.status === 401) {
-    token = await refreshAdminToken();
+    const latest = getAdminToken();
+    token = latest && latest !== token ? latest : await refreshAdminToken();
+    assertCurrent();
     if (!token) {
       clearAdminToken();
       redirectToLogin();
@@ -182,6 +213,7 @@ export async function apiFetch<T = unknown>(
     });
   }
 
+  assertCurrent();
   if (!response.ok) {
     const data = (await response.json().catch(() => ({}))) as LoginResponse;
     throw new Error(
@@ -189,5 +221,7 @@ export async function apiFetch<T = unknown>(
     );
   }
 
-  return response.json() as Promise<T>;
+  const data = (await response.json()) as T;
+  assertCurrent();
+  return data;
 }

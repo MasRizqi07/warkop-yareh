@@ -48,9 +48,11 @@ export default function PosPage() {
     'DINE_IN'
   );
   const [tableId, setTableId] = useState('');
-  const [quote, setQuote] = useState<OrderQuote | null>(null);
-  const [quoteError, setQuoteError] = useState<string | null>(null);
-  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [pricing, setPricing] = useState<{
+    intent: Parameters<typeof quoteOrder>[0];
+    quote?: OrderQuote;
+    error?: string;
+  } | null>(null);
   const [cashReceived, setCashReceived] = useState('');
   const [processing, setProcessing] = useState(false);
   const [notice, setNotice] = useState<{
@@ -70,51 +72,49 @@ export default function PosPage() {
         .map(([productId, quantity]) => ({ productId, quantity })),
     [cart]
   );
+  const intent = useMemo(() => {
+    if (
+      !branchId ||
+      items.length === 0 ||
+      (orderType === 'DINE_IN' && !tableId)
+    )
+      return null;
+    return {
+      branchId,
+      items,
+      type: orderType,
+      ...(orderType === 'DINE_IN' ? { tableId } : {}),
+    };
+  }, [branchId, items, orderType, tableId]);
+  const current = pricing?.intent === intent ? pricing : null;
+  const quote = current?.quote;
+  const quoteError = current?.error;
+  const quoteLoading = !!intent && !current;
   useEffect(() => {
     idempotencyKey.current = null;
+    if (!intent) return;
     let active = true;
-    const timer = window.setTimeout(
-      () => {
-        if (
-          !branchId ||
-          items.length === 0 ||
-          (orderType === 'DINE_IN' && !tableId)
-        ) {
-          setQuote(null);
-          setQuoteError(null);
-          setQuoteLoading(false);
-          return;
-        }
-        setQuoteLoading(true);
-        setQuoteError(null);
-        void quoteOrder({
-          branchId,
-          items,
-          type: orderType,
-          ...(orderType === 'DINE_IN' ? { tableId } : {}),
+    const timer = window.setTimeout(() => {
+      void quoteOrder(intent)
+        .then((quote) => {
+          if (active) setPricing({ intent, quote });
         })
-          .then((result) => {
-            if (active) setQuote(result);
-          })
-          .catch((reason: unknown) => {
-            if (active) {
-              setQuote(null);
-              setQuoteError(
-                reason instanceof Error ? reason.message : 'Quote gagal dimuat.'
-              );
-            }
-          })
-          .finally(() => {
-            if (active) setQuoteLoading(false);
-          });
-      },
-      branchId && items.length > 0 ? 250 : 0
-    );
+        .catch((reason: unknown) => {
+          if (active)
+            setPricing({
+              intent,
+              error:
+                reason instanceof Error
+                  ? reason.message
+                  : 'Harga gagal dimuat.',
+            });
+        });
+    }, 250);
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [branchId, items, orderType, tableId]);
+  }, [intent]);
 
   const availableProducts = (catalog.data?.products ?? []).filter(
     (item) =>
@@ -148,6 +148,7 @@ export default function PosPage() {
   }
 
   async function pay() {
+    if (processing || !intent) return;
     if (!catalog.data?.shift) {
       setNotice({
         tone: 'error',
@@ -173,10 +174,7 @@ export default function PosPage() {
       idempotencyKey.current ??= `pos-${crypto.randomUUID()}`;
       const order = await createOrder(
         {
-          branchId,
-          items,
-          type: orderType,
-          ...(orderType === 'DINE_IN' ? { tableId } : {}),
+          ...intent,
           expectedTotal: quote.total,
         },
         idempotencyKey.current
@@ -211,23 +209,29 @@ export default function PosPage() {
     <main className="min-h-screen bg-surface-primary p-4 text-text-primary sm:p-6">
       <header className="mx-auto flex max-w-[1700px] flex-col gap-4 border-b border-border-subtle pb-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.22em] text-accent">
-            Server-authoritative cashier
-          </p>
-          <h1 className="mt-2 text-3xl font-bold">Point of Sale</h1>
+          <h1 className="mt-2 text-3xl font-bold">Kasir</h1>
           <p className="mt-1 text-sm text-text-secondary">
-            Pajak 11%, service fee 5%, harga, dan total berasal dari quote API.
+            Periksa total beserta pajak dan biaya layanan sebelum menerima uang
+            tunai.
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <label className="text-xs font-semibold">
             Cabang
             <select
-              disabled={!scope.data?.canViewAllBranches}
+              disabled={processing || !scope.data?.canViewAllBranches}
               className={`${fieldClass} mt-2 min-w-56`}
               value={branchId}
               onChange={(event) => {
+                if (
+                  items.length &&
+                  !window.confirm('Ganti cabang dan kosongkan keranjang?')
+                )
+                  return;
                 setSelectedBranchId(event.target.value);
+                setNotice(null);
+                setTableId('');
+                setCashReceived('');
                 setCart({});
                 setReceipt(null);
               }}
@@ -270,12 +274,20 @@ export default function PosPage() {
           }}
         >
           {branchId && catalog.data ? (
-            <div className="grid gap-6 xl:grid-cols-[1fr_430px]">
+            <fieldset
+              disabled={processing}
+              className="grid min-w-0 gap-6 xl:grid-cols-[1fr_430px]"
+            >
               <section>
                 <div className="mb-4 flex flex-col gap-3 sm:flex-row">
                   <label className="relative flex-1">
-                    <span className="sr-only">Cari produk</span>
-                    <Search className="absolute left-3 top-3.5 h-4 w-4 text-text-secondary" />
+                    <span className="mb-1 block text-sm font-semibold">
+                      Cari produk
+                    </span>
+                    <Search
+                      aria-hidden
+                      className="absolute left-3 bottom-3.5 h-4 w-4 text-text-secondary"
+                    />
                     <input
                       className={`${fieldClass} pl-10`}
                       placeholder="Cari menu…"
@@ -301,7 +313,7 @@ export default function PosPage() {
                 </div>
                 {!catalog.data.shift ? (
                   <div className="mb-4">
-                    <Notice tone="error">
+                    <Notice tone="info">
                       Tidak ada shift aktif. Katalog dapat dilihat, tetapi
                       tombol pembayaran dikunci.
                     </Notice>
@@ -415,7 +427,10 @@ export default function PosPage() {
                       Mengonfirmasi harga…
                     </p>
                   ) : quoteError ? (
-                    <p role="alert" className="text-sm text-red-500">
+                    <p
+                      role="alert"
+                      className="text-sm text-red-800 dark:text-red-300"
+                    >
                       {quoteError}
                     </p>
                   ) : quote ? (
@@ -425,11 +440,11 @@ export default function PosPage() {
                         <dd>{formatRupiah(quote.subtotal)}</dd>
                       </div>
                       <div className="flex justify-between">
-                        <dt>Pajak 11%</dt>
+                        <dt>Pajak</dt>
                         <dd>{formatRupiah(quote.tax)}</dd>
                       </div>
                       <div className="flex justify-between">
-                        <dt>Service fee 5%</dt>
+                        <dt>Biaya layanan</dt>
                         <dd>{formatRupiah(quote.serviceFee)}</dd>
                       </div>
                       <div className="flex justify-between border-t border-border-subtle pt-2 text-lg font-bold">
@@ -469,7 +484,7 @@ export default function PosPage() {
                       : 'Menunggu quote'}
                 </button>
               </aside>
-            </div>
+            </fieldset>
           ) : null}
         </DataPanel>
       </div>

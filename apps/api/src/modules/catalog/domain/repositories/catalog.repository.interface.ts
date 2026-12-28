@@ -83,6 +83,7 @@ export interface ICatalogRepository {
   createCategory(data: { name: string; slug: string }): Promise<Category>;
   createMenuEvidence(data: {
     productId: string;
+    expectedUpdatedAt: Date;
     sourceType: SourceType;
     sourceName: string;
     referenceUrl?: string;
@@ -96,6 +97,7 @@ export interface ICatalogRepository {
       name: string;
       options: Array<{ label: string; price: number }>;
     }>,
+    expectedUpdatedAt: Date,
   ): Promise<ProductDetails>;
   listAdminProducts(): Promise<AdminProduct[]>;
   getAdminProduct(id: string): Promise<AdminProduct | null>;
@@ -109,6 +111,7 @@ export interface ICatalogRepository {
     expectedStatus: ProductPublicationStatus,
     data: {
       publicationStatus: ProductPublicationStatus;
+      expectedUpdatedAt: Date;
       sourceReferenceId?: string | null;
       verifiedAt?: Date | null;
       verifiedById?: string | null;
@@ -127,6 +130,7 @@ export interface ICatalogRepository {
   updateProduct(
     id: string,
     data: UpdateCatalogProductInput,
+    expectedUpdatedAt: Date,
   ): Promise<ProductDetails>;
   toggleAvailability(
     branchId: string,
@@ -137,5 +141,6 @@ export interface ICatalogRepository {
     branchId: string,
     productId: string,
     data: UpdateBranchProductInput,
+    expectedInventoryUpdatedAt?: Date | null,
   ): Promise<BranchProductDetails>;
 }

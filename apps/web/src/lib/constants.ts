@@ -17,7 +17,7 @@ export const SITE = {
   name: "Warkop Ya'reh",
   tagline: 'Ngopi, Makan, Nongkrong. 24 Jam.',
   description:
-    "Informasi resmi Warkop Ya'reh Surabaya — kedai kopi 24 jam di Jetis Kulon (Wonokromo) dan Prapen (Tenggilis Mejoyo).",
+    "Lihat menu dan rute ke Warkop Ya'reh Surabaya. Buka 24 jam di Jetis Kulon dan Prapen.",
   url: httpUrl(
     process.env.NEXT_PUBLIC_SITE_URL,
     'https://warkop-yareh-web.vercel.app'

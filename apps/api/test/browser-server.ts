@@ -3,6 +3,7 @@
 import { mkdirSync, appendFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { NestFactory } from '@nestjs/core';
+import { VERIFIED_BRANCHES } from '@warkop-yareh/types';
 import { ValidationPipe } from '@nestjs/common';
 import {
   PrismaClient,
@@ -20,6 +21,8 @@ import { ResponseInterceptor } from '../src/common/interceptors/response.interce
 
 async function bootstrap() {
   const databaseUrl = new URL(process.env.DATABASE_URL ?? 'invalid:');
+  const redisUrl = new URL(process.env.REDIS_URL ?? 'redis://localhost:6379');
+  const loopback = ['127.0.0.1', 'localhost'];
   const apiUrl = new URL(process.env.E2E_API_URL ?? 'invalid:');
   const outbox = process.env.E2E_PROVIDER_OUTBOX;
   const email = process.env.E2E_CUSTOMER_EMAIL;
@@ -28,6 +31,12 @@ async function bootstrap() {
   const adminPassword = process.env.E2E_ADMIN_PASSWORD;
   if (
     process.env.NODE_ENV !== 'test' ||
+    !['postgres:', 'postgresql:'].includes(databaseUrl.protocol) ||
+    !loopback.includes(databaseUrl.hostname) ||
+    databaseUrl.searchParams.has('host') ||
+    redisUrl.protocol !== 'redis:' ||
+    !loopback.includes(redisUrl.hostname) ||
+    redisUrl.searchParams.has('host') ||
     databaseUrl.pathname !== '/warkop_audit' ||
     apiUrl.hostname !== '127.0.0.1' ||
     !outbox ||
@@ -37,7 +46,7 @@ async function bootstrap() {
     !adminPassword
   ) {
     throw new Error(
-      'Browser fixtures require NODE_ENV=test, warkop_audit, a loopback API and explicit fixture configuration',
+      'Browser fixtures require NODE_ENV=test, local warkop_audit, Redis and API, and explicit fixture configuration',
     );
   }
   mkdirSync(dirname(outbox), { recursive: true });
@@ -88,6 +97,22 @@ async function bootstrap() {
   };
 
   const prisma = new PrismaClient();
+  for (const branch of VERIFIED_BRANCHES) {
+    await prisma.branch.upsert({
+      where: { id: branch.id },
+      update: {},
+      create: {
+        id: branch.id,
+        slug: branch.slug,
+        name: branch.name,
+        address: branch.address.street,
+        city: branch.address.city,
+        province: branch.address.province,
+        phone: branch.phone,
+        isMainBranch: false,
+      },
+    });
+  }
   const branchId = 'browser-branch';
   const productId = 'browser-coffee';
   await prisma.branch.upsert({

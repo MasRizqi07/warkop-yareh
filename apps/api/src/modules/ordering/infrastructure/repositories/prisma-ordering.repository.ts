@@ -18,6 +18,8 @@ import {
   OrderItemInput,
 } from '../../domain/repositories/ordering.repository.interface';
 import { calculateCheckout } from '../../domain/checkout-pricing';
+import { validateAndPriceCustomizations } from '../../domain/customization-pricing';
+import { reservableUnit } from '../../domain/inventory';
 import { Order } from '../../domain/entities/order.entity';
 
 const orderDetailsInclude = Prisma.validator<Prisma.OrderInclude>()({
@@ -41,8 +43,12 @@ const orderListInclude = Prisma.validator<Prisma.OrderInclude>()({
 export class PrismaOrderingRepository implements IOrderingRepository {
   constructor(private readonly prisma: DatabaseService) {}
 
-  async getAvailableProductsByIds(branchId: string, ids: string[]) {
-    const branchProducts = await this.prisma.branchProduct.findMany({
+  async getAvailableProductsByIds(
+    branchId: string,
+    ids: string[],
+    client: Prisma.TransactionClient = this.prisma,
+  ) {
+    const branchProducts = await client.branchProduct.findMany({
       where: {
         branchId,
         productId: { in: ids },
@@ -57,6 +63,9 @@ export class PrismaOrderingRepository implements IOrderingRepository {
       },
       select: {
         priceOverride: true,
+        stockQuantity: true,
+        stockUnit: true,
+        inventoryUpdatedAt: true,
         product: {
           select: {
             id: true,
@@ -68,12 +77,23 @@ export class PrismaOrderingRepository implements IOrderingRepository {
       },
     });
 
-    return branchProducts.map(({ priceOverride, product }) => ({
-      id: product.id,
-      name: product.name,
-      unitPrice: priceOverride ?? product.price,
-      customizations: product.customizations,
-    }));
+    return branchProducts.map(
+      ({
+        priceOverride,
+        product,
+        stockQuantity,
+        stockUnit,
+        inventoryUpdatedAt,
+      }) => ({
+        id: product.id,
+        stockQuantity: stockQuantity?.toNumber(),
+        stockUnit: stockUnit?.trim().toLowerCase(),
+        inventoryUpdatedAt,
+        name: product.name,
+        unitPrice: priceOverride ?? product.price,
+        customizations: product.customizations,
+      }),
+    );
   }
 
   async getActiveTableForBranch(tableId: string, branchId: string) {
@@ -90,6 +110,92 @@ export class PrismaOrderingRepository implements IOrderingRepository {
     });
   }
 
+  private async validateAndReserve(
+    tx: Prisma.TransactionClient,
+    data: CreateOrderData,
+    items: OrderItemInput[],
+  ) {
+    const ids = [...new Set(items.map((item) => item.productId))].sort();
+    if (!ids.length)
+      throw new BadRequestException('At least one order item is required');
+    // Lock the same product rows as catalog edits, then inventory in a stable
+    // sequence for overlapping baskets. Re-read after acquiring the locks.
+    await tx.$queryRaw`SELECT p.id FROM products p JOIN categories c ON c.id=p."categoryId" WHERE p.id IN (${Prisma.join(ids)}) ORDER BY p.id FOR SHARE OF p,c`;
+    await tx.$queryRaw`SELECT id FROM branches WHERE id=${data.branchId} FOR SHARE`;
+    await tx.$queryRaw`SELECT id FROM branch_products WHERE "branchId"=${data.branchId} AND "productId" IN (${Prisma.join(ids)}) ORDER BY "productId" FOR UPDATE`;
+    if (data.tableId) {
+      const rows = await tx.$queryRaw<
+        { id: string }[]
+      >`SELECT id FROM tables WHERE id=${data.tableId} AND "branchId"=${data.branchId} AND "isActive" FOR SHARE`;
+      if (!rows.length)
+        throw new ConflictException('Table is no longer available');
+    }
+    if (
+      data.idempotencyKeyHash &&
+      (await tx.order.findUnique({
+        where: { idempotencyKeyHash: data.idempotencyKeyHash },
+        select: { id: true },
+      }))
+    ) {
+      throw new DuplicateIdempotencyKeyError();
+    }
+    const products = await this.getAvailableProductsByIds(
+      data.branchId,
+      ids,
+      tx,
+    );
+    const byId = new Map(products.map((product) => [product.id, product]));
+    const quantities = new Map<string, number>();
+    let subtotal = 0;
+    for (const item of items) {
+      const product = byId.get(item.productId);
+      if (!product)
+        throw new ConflictException('Product is no longer available');
+      const price =
+        product.unitPrice +
+        validateAndPriceCustomizations(
+          item.customizations ?? undefined,
+          product.customizations,
+        );
+      if (
+        !Number.isSafeInteger(item.quantity) ||
+        item.quantity < 1 ||
+        item.unitPrice !== price ||
+        item.totalPrice !== price * item.quantity ||
+        item.snapshotPrice !== price ||
+        item.snapshotName !== product.name
+      ) {
+        throw new ConflictException('Product changed. Refresh checkout.');
+      }
+      subtotal += item.totalPrice;
+      quantities.set(
+        item.productId,
+        (quantities.get(item.productId) ?? 0) + item.quantity,
+      );
+    }
+    if (!Number.isSafeInteger(subtotal) || subtotal !== data.subtotal)
+      throw new ConflictException('Checkout subtotal changed');
+    const deductions: { productId: string; quantity: number; unit: string }[] =
+      [];
+    for (const product of products) {
+      const { id: productId, inventoryUpdatedAt } = product;
+      const quantity = quantities.get(productId) ?? 0;
+      const stockUnit = reservableUnit(product, quantity);
+      if (!stockUnit) continue;
+      await tx.branchProduct.update({
+        where: { branchId_productId: { branchId: data.branchId, productId } },
+        data: {
+          stockQuantity: { decrement: quantity },
+          inventoryUpdatedAt: new Date(
+            Math.max(Date.now(), (inventoryUpdatedAt?.getTime() ?? 0) + 1),
+          ),
+        },
+      });
+      deductions.push({ productId, quantity, unit: stockUnit });
+    }
+    return deductions;
+  }
+
   async createOrder(
     data: CreateOrderData,
     orderItems: OrderItemInput[],
@@ -99,14 +205,14 @@ export class PrismaOrderingRepository implements IOrderingRepository {
       return await this.prisma.withTenantTransaction(async (tx) => {
         if (data.voucherCode)
           await tx.$queryRaw`SELECT "code" FROM "vouchers" WHERE "code" = ${data.voucherCode} FOR UPDATE`;
-        if (
-          data.idempotencyKeyHash &&
-          (await tx.order.findUnique({
-            where: { idempotencyKeyHash: data.idempotencyKeyHash },
-            select: { id: true },
-          }))
-        )
-          throw new DuplicateIdempotencyKeyError();
+        const stockDeductions = await this.validateAndReserve(
+          tx,
+          data,
+          orderItems,
+        );
+        const reservedUnits = new Map(
+          stockDeductions.map(({ productId, unit }) => [productId, unit]),
+        );
         const quote = await this.calculateQuote(tx, data);
         const { voucherCode, expectedTotal, ...persistedData } = data;
         if (expectedTotal !== undefined && expectedTotal !== quote.total) {
@@ -128,6 +234,7 @@ export class PrismaOrderingRepository implements IOrderingRepository {
             items: {
               create: orderItems.map((item) => ({
                 ...item,
+                stockUnitReserved: reservedUnits.get(item.productId) ?? null,
                 customizations: item.customizations ?? Prisma.JsonNull,
               })),
             },
@@ -182,6 +289,7 @@ export class PrismaOrderingRepository implements IOrderingRepository {
             eventType: 'OrderCreated',
             payload: {
               ...outboxPayload,
+              stockDeductions,
               orderId: order.id,
               orderNumber: order.orderNumber,
               total: order.total,
@@ -314,6 +422,50 @@ export class PrismaOrderingRepository implements IOrderingRepository {
     return { data, total };
   }
 
+  private async releaseStock(
+    tx: Prisma.TransactionClient,
+    order: { id: string; branchId: string | null; status: OrderStatus },
+  ) {
+    if (!order.branchId) return;
+    // Once preparation starts, staff must account for waste manually.
+    if (
+      order.status !== OrderStatus.PENDING &&
+      order.status !== OrderStatus.CONFIRMED
+    )
+      return;
+    const items = await tx.orderItem.groupBy({
+      by: ['productId', 'stockUnitReserved'],
+      where: { orderId: order.id, stockUnitReserved: { not: null } },
+      _sum: { quantity: true },
+      orderBy: { productId: 'asc' },
+    });
+    for (const item of items) {
+      const quantity = item._sum.quantity;
+      if (!quantity || !item.stockUnitReserved) continue;
+      const count = await tx.$executeRaw`
+        UPDATE branch_products
+        SET "stockQuantity"="stockQuantity"+${quantity},
+          "inventoryUpdatedAt"=GREATEST(clock_timestamp() AT TIME ZONE 'UTC', "inventoryUpdatedAt"+INTERVAL '1 millisecond')
+        WHERE "branchId"=${order.branchId} AND "productId"=${item.productId}
+          AND "stockQuantity" IS NOT NULL AND lower(trim("stockUnit"))=${item.stockUnitReserved}
+      `;
+      if (count !== 1) {
+        await tx.auditLog.create({
+          data: {
+            action: 'InventoryReconciliationRequired',
+            entity: 'Order',
+            entityId: order.id,
+            details: {
+              productId: item.productId,
+              quantity,
+              unit: item.stockUnitReserved,
+            },
+          },
+        });
+      }
+    }
+  }
+
   async updateOrderStatus(id: string, status: OrderStatus) {
     return this.prisma.withTenantTransaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "orders" WHERE "id" = ${id} OR "orderNumber" = ${id} FOR UPDATE`;
@@ -339,6 +491,7 @@ export class PrismaOrderingRepository implements IOrderingRepository {
             'Resolve the payment with the provider before cancelling this order',
           );
         }
+        await this.releaseStock(tx, existing);
         if (
           existing.userId &&
           !existing.loyaltyPointsRestored &&
@@ -397,16 +550,35 @@ export class PrismaOrderingRepository implements IOrderingRepository {
         throw new NotFoundException(`Order not found: ${id}`);
       }
 
+      const lateSettlement =
+        paymentStatus === PaymentStatus.PAID &&
+        (existing.status === OrderStatus.CANCELLED ||
+          existing.paymentStatus === PaymentStatus.FAILED);
+      if (lateSettlement) {
+        // Reopening would spend stock and points already released to other orders.
+        const id = 'late-settlement:' + existing.id;
+        await tx.auditLog.upsert({
+          where: { id },
+          update: {},
+          create: {
+            id,
+            action: 'PaymentReconciliationRequired',
+            entity: 'Order',
+            entityId: existing.id,
+            details: {
+              oldStatus: existing.paymentStatus,
+              providerStatus: paymentStatus,
+            },
+          },
+        });
+      }
       const terminal =
+        lateSettlement ||
+        existing.paymentStatus === PaymentStatus.FAILED ||
         existing.paymentStatus === PaymentStatus.REFUNDED ||
         (existing.paymentStatus === PaymentStatus.PAID &&
           paymentStatus !== PaymentStatus.REFUNDED);
-      if (
-        terminal ||
-        existing.paymentStatus === paymentStatus ||
-        (existing.paymentStatus === PaymentStatus.FAILED &&
-          paymentStatus !== PaymentStatus.PAID)
-      ) {
+      if (terminal || existing.paymentStatus === paymentStatus) {
         return tx.order.findUniqueOrThrow({
           where: { id: existing.id },
           include: orderDetailsInclude,
@@ -414,9 +586,7 @@ export class PrismaOrderingRepository implements IOrderingRepository {
       }
       const orderStatus =
         paymentStatus === PaymentStatus.PAID &&
-        (existing.status === OrderStatus.PENDING ||
-          (existing.status === OrderStatus.CANCELLED &&
-            existing.paymentStatus === PaymentStatus.FAILED))
+        existing.status === OrderStatus.PENDING
           ? OrderStatus.CONFIRMED
           : paymentStatus === PaymentStatus.FAILED &&
               [
@@ -429,6 +599,8 @@ export class PrismaOrderingRepository implements IOrderingRepository {
             ? OrderStatus.CANCELLED
             : undefined;
 
+      if (orderStatus === OrderStatus.CANCELLED)
+        await this.releaseStock(tx, existing);
       if (
         existing.userId &&
         (paymentStatus === PaymentStatus.FAILED ||
@@ -457,30 +629,6 @@ export class PrismaOrderingRepository implements IOrderingRepository {
         await tx.order.update({
           where: { id: existing.id },
           data: { loyaltyPointsRestored: true },
-        });
-      }
-      if (
-        existing.userId &&
-        paymentStatus === PaymentStatus.PAID &&
-        existing.loyaltyPointsRestored
-      ) {
-        if (existing.loyaltyPointsUsed > 0) {
-          await tx.user.update({
-            where: { id: existing.userId },
-            data: { loyaltyPoints: { decrement: existing.loyaltyPointsUsed } },
-          });
-          await tx.loyaltyTransaction.create({
-            data: {
-              userId: existing.userId,
-              points: -existing.loyaltyPointsUsed,
-              type: 'REDEEMED',
-              description: `Payment confirmed after reversal ${existing.orderNumber}`,
-            },
-          });
-        }
-        await tx.order.update({
-          where: { id: existing.id },
-          data: { loyaltyPointsRestored: false },
         });
       }
       if (

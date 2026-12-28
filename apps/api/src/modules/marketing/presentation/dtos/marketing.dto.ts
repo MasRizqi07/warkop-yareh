@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsBoolean,
+  IsDateString,
   IsIn,
   IsInt,
   IsOptional,
@@ -24,7 +25,6 @@ export const CAMPAIGN_AUDIENCES = [
   'night_owls',
   'all_active',
   'at_risk',
-  'coworking',
   'single_customer',
 ] as const;
 
@@ -83,7 +83,11 @@ export class CreateMarketingCampaignDto {
 
 export class UpdateMarketingCampaignDto extends PartialType(
   CreateMarketingCampaignDto,
-) {}
+) {
+  @IsOptional()
+  @IsDateString()
+  expectedUpdatedAt?: string;
+}
 
 export class ListMarketingCampaignsDto {
   @ApiPropertyOptional({ default: 1 })

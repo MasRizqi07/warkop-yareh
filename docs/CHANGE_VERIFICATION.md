@@ -1,5 +1,10 @@
 # Change verification and completion register
 
+[Documentation](README.md) · [Current local checks](release/LOCAL_QA.md)
+
+> [!NOTE]
+> This register preserves the findings and results for the baseline below. Use the current local report when reviewing changes to the public and fixture profiles.
+
 Baseline: `579226ae653dca45add6baa520e788ea19d0ac10`. The initial worktree had one user change in `capture-authenticated-evidence.js`; it is preserved. Historical claims in the supplied walkthrough are not current acceptance evidence.
 
 ## Stage 1: verified findings

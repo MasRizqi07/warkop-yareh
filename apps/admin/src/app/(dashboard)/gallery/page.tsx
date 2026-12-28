@@ -2,6 +2,11 @@
 
 import { useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import {
+  fieldClass,
+  formatDateTime,
+  primaryButtonClass,
+} from '@/components/management/page-kit';
 import type { GalleryAssetDto } from '@/features/reality/contracts';
 import {
   useRealityResource,
@@ -32,7 +37,7 @@ export default function AdminGalleryPage() {
   useUnsavedChanges(dirty);
 
   const change = (name: string, value: string | boolean) => {
-    setForm((previous) => ({ ...previous, [name]: value }));
+    setForm((previous) => ({ ...previous, isVerified: false, [name]: value }));
     setDirty(true);
     setMessage('');
   };
@@ -58,6 +63,7 @@ export default function AdminGalleryPage() {
   }
   async function save(event: React.FormEvent) {
     event.preventDefault();
+    if (saving) return;
     setSaving(true);
     setSaveError('');
     setMessage('');
@@ -88,12 +94,11 @@ export default function AdminGalleryPage() {
       setSaving(false);
     }
   }
-  const inputClass =
-    'w-full rounded-lg border border-white/20 bg-[#171719] px-3 py-2.5 text-sm text-white';
+  const inputClass = fieldClass;
   return (
     <div className="mx-auto max-w-5xl p-4 sm:p-8 space-y-6">
       <h1 className="text-2xl font-bold">Galeri Suasana Warkop</h1>
-      <p className="text-sm text-[#b5bdca]">
+      <p className="text-sm text-text-secondary">
         Simpan dokumentasi beserta sumbernya. Publikasi memerlukan foto lokasi,
         sumber primer, tanggal pengambilan, dan verifikasi dalam 90 hari
         terakhir.
@@ -117,155 +122,179 @@ export default function AdminGalleryPage() {
         {resource.rows.map((row) => (
           <li
             key={row.id}
-            className="rounded-xl border border-white/10 p-4 flex flex-wrap justify-between gap-3"
+            className="rounded-xl border border-border-subtle p-4 flex flex-wrap justify-between gap-3"
           >
             <div>
               <h2 className="font-bold">{row.title}</h2>
-              <p className="text-sm text-[#b5bdca]">
+              <p className="text-sm text-text-secondary">
                 {row.provenance} •{' '}
                 {row.isVerified
-                  ? 'Terverifikasi; publikasi mengikuti masa berlaku bukti'
+                  ? 'Terverifikasi. Publikasi mengikuti masa berlaku bukti.'
                   : 'Draft privat'}
               </p>
+              <p className="text-sm">
+                Sumber {row.sourceType ?? 'belum dicatat'} · Versi{' '}
+                {formatDateTime(row.updatedAt)} WIB
+              </p>
+              {row.sourceUrl && <p className="text-sm">{row.sourceUrl}</p>}
             </div>
-            <button className="px-4 py-2 underline" onClick={() => edit(row)}>
+            <button
+              disabled={saving}
+              className="px-4 py-2 underline"
+              onClick={() => edit(row)}
+            >
               Edit {row.title}
             </button>
           </li>
         ))}
       </ul>
+      {resource.more && (
+        <button
+          type="button"
+          disabled={resource.loading || saving}
+          onClick={resource.more}
+          className="underline"
+        >
+          Muat foto berikutnya
+        </button>
+      )}
       <form
         onSubmit={(event) => void save(event)}
-        className="rounded-xl border border-white/10 p-4 sm:p-6 space-y-4"
+        className="rounded-xl border border-border-subtle p-4 sm:p-6 space-y-4"
       >
         <h2 className="text-lg font-bold">
           {editing ? 'Edit Dokumentasi' : 'Tambah Dokumentasi'}
         </h2>
-        <div className="grid sm:grid-cols-2 gap-4">
-          <label className="space-y-1 text-sm">
-            Judul Foto
-            <input
-              required
-              maxLength={160}
+        <fieldset disabled={saving} className="space-y-4">
+          <div className="grid sm:grid-cols-2 gap-4">
+            <label className="space-y-1 text-sm">
+              Judul Foto
+              <input
+                required
+                maxLength={160}
+                className={inputClass}
+                value={form.title}
+                onChange={(event) => change('title', event.target.value)}
+              />
+            </label>
+            <label className="space-y-1 text-sm">
+              URL Foto (HTTPS)
+              <input
+                required
+                type="url"
+                pattern="https://.+"
+                title="Masukkan alamat foto dengan awalan https://"
+                className={inputClass}
+                value={form.imageUrl}
+                onChange={(event) => change('imageUrl', event.target.value)}
+              />
+            </label>
+            <label className="space-y-1 text-sm">
+              Cabang
+              <select
+                className={inputClass}
+                value={form.branchId}
+                onChange={(event) => change('branchId', event.target.value)}
+              >
+                <option value="">Tidak spesifik</option>
+                <option value="jetis-kulon">Jetis Kulon</option>
+                <option value="prapen">Prapen</option>
+              </select>
+            </label>
+            <label className="space-y-1 text-sm">
+              Klasifikasi Aset
+              <select
+                className={inputClass}
+                value={form.provenance}
+                onChange={(event) => change('provenance', event.target.value)}
+              >
+                {[
+                  'UNVERIFIED',
+                  'VERIFIED_VENUE_PHOTO',
+                  'VERIFIED_BRANCH_PHOTO',
+                  'BRAND_ASSET',
+                  'PLACEHOLDER',
+                ].map((value) => (
+                  <option key={value}>{value}</option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1 text-sm">
+              URL Sumber
+              <input
+                type="url"
+                className={inputClass}
+                value={form.sourceUrl}
+                onChange={(event) => change('sourceUrl', event.target.value)}
+              />
+            </label>
+            <label className="space-y-1 text-sm">
+              Jenis Sumber
+              <select
+                className={inputClass}
+                value={form.sourceType}
+                onChange={(event) => change('sourceType', event.target.value)}
+              >
+                <option value="">Belum diketahui</option>
+                <option value="PRIMARY_OPERATOR">Operator/Pemilik</option>
+                <option value="DIRECT_PHYSICAL_AUDIT">
+                  Dokumentasi langsung di lokasi
+                </option>
+              </select>
+            </label>
+            <label className="space-y-1 text-sm">
+              Tanggal Pengambilan
+              <input
+                type="date"
+                className={inputClass}
+                value={form.capturedAt}
+                onChange={(event) => change('capturedAt', event.target.value)}
+              />
+            </label>
+            <label className="space-y-1 text-sm">
+              Tanggal Verifikasi
+              <input
+                type="date"
+                className={inputClass}
+                value={form.lastVerifiedAt}
+                onChange={(event) =>
+                  change('lastVerifiedAt', event.target.value)
+                }
+              />
+            </label>
+          </div>
+          <label className="block space-y-1 text-sm">
+            Keterangan Foto
+            <textarea
+              maxLength={1000}
               className={inputClass}
-              value={form.title}
-              onChange={(event) => change('title', event.target.value)}
+              value={form.caption}
+              onChange={(event) => change('caption', event.target.value)}
             />
           </label>
-          <label className="space-y-1 text-sm">
-            URL Foto (HTTPS)
-            <input
-              required
-              type="url"
-              className={inputClass}
-              value={form.imageUrl}
-              onChange={(event) => change('imageUrl', event.target.value)}
-            />
-          </label>
-          <label className="space-y-1 text-sm">
-            Cabang
-            <select
-              className={inputClass}
-              value={form.branchId}
-              onChange={(event) => change('branchId', event.target.value)}
-            >
-              <option value="">Tidak spesifik</option>
-              <option value="jetis-kulon">Jetis Kulon</option>
-              <option value="prapen">Prapen</option>
-            </select>
-          </label>
-          <label className="space-y-1 text-sm">
-            Klasifikasi Aset
-            <select
-              className={inputClass}
-              value={form.provenance}
-              onChange={(event) => change('provenance', event.target.value)}
-            >
-              {[
-                'UNVERIFIED',
-                'VERIFIED_VENUE_PHOTO',
-                'VERIFIED_BRANCH_PHOTO',
-                'BRAND_ASSET',
-                'PLACEHOLDER',
-              ].map((value) => (
-                <option key={value}>{value}</option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-sm">
-            URL Sumber
-            <input
-              type="url"
-              className={inputClass}
-              value={form.sourceUrl}
-              onChange={(event) => change('sourceUrl', event.target.value)}
-            />
-          </label>
-          <label className="space-y-1 text-sm">
-            Jenis Sumber
-            <select
-              className={inputClass}
-              value={form.sourceType}
-              onChange={(event) => change('sourceType', event.target.value)}
-            >
-              <option value="">Belum diketahui</option>
-              <option value="PRIMARY_OPERATOR">Operator/Pemilik</option>
-              <option value="DIRECT_PHYSICAL_AUDIT">
-                Dokumentasi langsung di lokasi
-              </option>
-            </select>
-          </label>
-          <label className="space-y-1 text-sm">
-            Tanggal Pengambilan
-            <input
-              type="date"
-              className={inputClass}
-              value={form.capturedAt}
-              onChange={(event) => change('capturedAt', event.target.value)}
-            />
-          </label>
-          <label className="space-y-1 text-sm">
-            Tanggal Verifikasi
-            <input
-              type="date"
-              className={inputClass}
-              value={form.lastVerifiedAt}
-              onChange={(event) => change('lastVerifiedAt', event.target.value)}
-            />
-          </label>
-        </div>
-        <label className="block space-y-1 text-sm">
-          Keterangan Foto
-          <textarea
-            maxLength={1000}
-            className={inputClass}
-            value={form.caption}
-            onChange={(event) => change('caption', event.target.value)}
-          />
-        </label>
-        <label className="flex gap-3 items-center py-2">
-          <input
-            type="checkbox"
-            checked={form.isVerified}
-            onChange={(event) => change('isVerified', event.target.checked)}
-          />
-          Foto lokasi dan bukti telah diverifikasi untuk publikasi
-        </label>
-        {dirty && (
-          <p className="text-sm text-amber-300">
-            Ada perubahan belum disimpan.
+          <p className="text-sm text-text-secondary">
+            Setiap perubahan menghapus tanda verifikasi. Cek lagi sumber dan
+            izin sebelum menyetujui foto.
           </p>
+          <label className="flex min-h-11 gap-3 items-center py-2">
+            <input
+              type="checkbox"
+              checked={form.isVerified}
+              onChange={(event) => change('isVerified', event.target.checked)}
+            />
+            Foto lokasi dan bukti telah diverifikasi untuk publikasi
+          </label>
+        </fieldset>
+        {dirty && (
+          <p className="text-sm text-accent">Ada perubahan belum disimpan.</p>
         )}
         <p role="status">{message}</p>
         {saveError && (
-          <p role="alert" className="text-red-300">
+          <p role="alert" className="text-red-800 dark:text-red-300">
             {saveError}
           </p>
         )}
-        <button
-          disabled={saving}
-          className="rounded-lg bg-[#9c6b3a] text-white px-5 py-3 font-semibold disabled:opacity-60"
-        >
+        <button disabled={saving} className={primaryButtonClass}>
           {saving ? 'Menyimpan…' : 'Simpan Dokumentasi'}
         </button>
       </form>

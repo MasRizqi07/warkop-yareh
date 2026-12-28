@@ -1,5 +1,10 @@
 # Warkop Ya'reh delivery roadmap
 
+[Documentation](README.md) · [F0 to F7 implementation plan](../IMPLEMENTATION_PLAN.md) · [Latest local evidence](release/LOCAL_QA.md)
+
+> [!NOTE]
+> This roadmap preserves the September audit. Check the current plan for scope, remaining decisions and release conditions.
+
 Last audit: 2026-09-09. Source baseline audited: `3303f1c1837adbd7d69dd5bcc36f3293f71f92dc`.
 Detailed evidence and remaining gates: [Phase 6 roadmap audit](phase6-remediation/ROADMAP_AUDIT.md).
 

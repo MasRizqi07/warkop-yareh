@@ -1,13 +1,79 @@
 import { expect, test, type Page } from 'playwright/test';
 import { randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
 
 const adminUrl = process.env.E2E_ADMIN_URL!;
 const apiUrl = process.env.E2E_API_URL!;
 const adminEmail = process.env.E2E_ADMIN_EMAIL!;
 const adminPassword = process.env.E2E_ADMIN_PASSWORD!;
 
-async function login(page: Page) {
+const routes = [
+  '/',
+  '/orders',
+  '/kitchen',
+  '/tables',
+  '/pos',
+  '/shifts',
+  '/branches',
+  '/inventory',
+  '/products',
+  '/gallery',
+  '/site-content',
+  '/analytics',
+  '/marketing',
+  '/users',
+  '/settings',
+];
+
+async function capture(
+  page: Page,
+  route: string,
+  viewport: 'desktop' | 'mobile'
+) {
+  if (
+    process.env.CAPTURE_DOCS !== '1' ||
+    page.context().browser()?.browserType().name() !== 'chromium'
+  )
+    return;
+  if (
+    process.env.E2E_PROFILE !== 'fixture' ||
+    new URL(adminUrl).hostname !== '127.0.0.1'
+  ) {
+    throw new Error('Documentation captures require the local staff fixture');
+  }
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const safe = await page.evaluate(() => {
+    const text = document.body.innerText;
+    return (
+      !/Bearer\s+|eyJ[\w-]+\.[\w-]+\.|access_token|refreshToken|[\w.+-]+@(?!example\.test\b)/i.test(
+        text
+      ) &&
+      !document.querySelector<HTMLInputElement>('input[type="password"]')?.value
+    );
+  });
+  expect(
+    safe,
+    'Do not publish non-fixture emails, session data or credentials'
+  ).toBe(true);
+  const name = route.slice(1) || 'overview';
+  await page.screenshot({
+    path: resolve('docs/screenshots/admin', `${name}-${viewport}.png`),
+    fullPage: true,
+    animations: 'disabled',
+  });
+}
+
+async function login(page: Page, captureLogin = false) {
   await page.goto(`${adminUrl}/login`);
+  if (captureLogin) {
+    await expect(
+      page.getByRole('heading', { name: 'Masuk staf' })
+    ).toBeVisible();
+    await capture(page, '/login', 'desktop');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await capture(page, '/login', 'mobile');
+    await page.setViewportSize({ width: 1280, height: 900 });
+  }
   const response = page.waitForResponse(
     (candidate) =>
       candidate.url().endsWith('/auth/login') &&
@@ -18,6 +84,9 @@ async function login(page: Page) {
   await page.getByRole('button', { name: 'Sign in to terminal' }).click();
   expect((await response).status()).toBe(200);
   await expect(page).toHaveURL(`${adminUrl}/`);
+  await expect(
+    page.getByRole('heading', { name: 'Ringkasan operasional' })
+  ).toBeVisible();
 }
 
 async function readRevenue(page: Page) {
@@ -36,7 +105,7 @@ async function readRevenue(page: Page) {
   }, apiUrl);
 }
 
-test.describe.serial('database-backed admin operations', () => {
+test.describe('database-backed admin operations', () => {
   test('all retained admin routes load through authenticated APIs without request failures', async ({
     page,
   }) => {
@@ -52,35 +121,136 @@ test.describe.serial('database-backed admin operations', () => {
       }
     });
     page.on('pageerror', (error) => pageErrors.push(error.message));
-    await login(page);
+    await login(page, true);
+    const navigation = page.getByRole('navigation', { name: 'Menu staf' });
+    await expect(navigation.getByRole('link')).toHaveCount(routes.length);
+    const destinations = await navigation
+      .getByRole('link')
+      .evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+    expect(destinations).toEqual(routes);
 
-    for (const route of [
-      '/',
-      '/analytics',
-      '/branches',
-      '/inventory',
-      '/marketing',
-      '/orders',
-      '/products',
-      '/settings',
-      '/shifts',
-      '/users',
-      '/kitchen',
-      '/pos',
-      '/tables',
-    ]) {
+    for (const route of routes) {
       await page.goto(`${adminUrl}${route}`, { waitUntil: 'networkidle' });
-      await expect(page.locator('h1').first()).toBeVisible();
-      await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
+      await expect(page).toHaveURL(adminUrl + route);
+      const heading = page.getByRole('heading', { level: 1 });
+      await expect(heading).toBeVisible();
+      await expect(heading).not.toHaveText(
+        /Memeriksa akses staf|Akses terbatas|Sesi tidak tersedia|access denied/i
+      );
+      await expect(
+        page.locator('main [role="alert"]').filter({ hasText: /\S/ })
+      ).toHaveCount(0);
+      await capture(page, route, 'desktop');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(heading).toBeVisible();
+      expect
+        .soft(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+          route
+        )
+        .toBeLessThanOrEqual(390);
+      await capture(page, route, 'mobile');
+      await page.setViewportSize({ width: 1280, height: 900 });
     }
 
-    for (const route of ['/community', '/crm', '/events', '/loyalty', '/reservations']) {
+    await page.goto(`${adminUrl}/pos/shifts`, { waitUntil: 'networkidle' });
+    await expect(page).toHaveURL(`${adminUrl}/shifts`);
+    for (const route of [
+      '/community',
+      '/crm',
+      '/events',
+      '/loyalty',
+      '/reservations',
+    ]) {
       await page.goto(`${adminUrl}${route}`, { waitUntil: 'networkidle' });
       await expect(page).toHaveURL(`${adminUrl}/`);
     }
 
     expect(responseFailures).toEqual([]);
     expect(pageErrors).toEqual([]);
+  });
+
+  test('staff navigation, theme, user search and logout survive full navigation', async ({
+    page,
+  }) => {
+    await login(page);
+    await page.getByRole('button', { name: 'Ringkas menu' }).click();
+    await expect(
+      page.getByRole('link', { name: 'Ringkasan', exact: true })
+    ).toHaveAttribute('aria-current', 'page');
+    await page.getByRole('button', { name: 'Perluas menu' }).click();
+    await page.getByRole('button', { name: /Ganti tema/ }).click();
+    await expect(page.locator('html')).toHaveClass(/\blight\b/);
+    await page.setViewportSize({ width: 375, height: 740 });
+    await page.reload();
+    await expect(page.locator('html')).toHaveClass(/\blight\b/);
+    const menu = page.getByRole('button', { name: 'Menu', exact: true });
+    await menu.focus();
+    await page.keyboard.press('Enter');
+    const panel = page.getByRole('dialog', { name: 'Navigasi staf' });
+    await expect(panel).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(panel).not.toBeVisible();
+    await expect(menu).toBeFocused();
+    await menu.click();
+    await panel.getByRole('link', { name: 'Pengguna' }).click();
+    await expect(page).toHaveURL(adminUrl + '/users');
+    await expect(panel).not.toBeVisible();
+    const query = page.getByLabel('Cari pengguna');
+    await query.fill(adminEmail);
+    await query.press('Enter');
+    await expect(
+      page.getByRole('row').filter({ hasText: adminEmail })
+    ).toBeVisible();
+    const role = page.getByLabel('Filter peran');
+    await role.selectOption('CUSTOMER');
+    await expect(page.getByText('Belum ada data yang cocok.')).toBeVisible();
+    await role.selectOption('ADMIN');
+    await expect(
+      page.getByRole('row').filter({ hasText: adminEmail })
+    ).toBeVisible();
+    const logout = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/auth/logout') &&
+        response.request().method() === 'POST'
+    );
+    await page.getByRole('button', { name: 'Keluar', exact: true }).click();
+    expect((await logout).ok()).toBe(true);
+    await expect(page).toHaveURL(adminUrl + '/login');
+    expect(
+      await page.evaluate(() => !sessionStorage.getItem('admin_access_token'))
+    ).toBe(true);
+    await page.goto(adminUrl + '/users');
+    await expect(page).toHaveURL(adminUrl + '/login?redirect_url=%2Fusers');
+    await expect(page.getByRole('table')).toHaveCount(0);
+  });
+
+  test('customer sign-in cannot authorize staff access or leave a refresh cookie', async ({
+    page,
+  }) => {
+    await page.goto(adminUrl + '/login');
+    const password = page.getByLabel('Password', { exact: true });
+    await page.getByRole('button', { name: 'Tampilkan kata sandi' }).click();
+    await expect(password).toHaveAttribute('type', 'text');
+    await page.getByRole('button', { name: 'Sembunyikan kata sandi' }).click();
+    await expect(password).toHaveAttribute('type', 'password');
+    await page
+      .getByLabel('Email', { exact: true })
+      .fill(process.env.E2E_CUSTOMER_EMAIL!);
+    await password.fill(process.env.E2E_CUSTOMER_PASSWORD!);
+    await page.getByRole('button', { name: 'Sign in to terminal' }).click();
+    await expect(page.locator('form').getByRole('alert')).toContainText(
+      'does not have admin portal access'
+    );
+    expect(
+      await page.evaluate(() => !sessionStorage.getItem('admin_access_token'))
+    ).toBe(true);
+    expect(
+      (await page.context().cookies(apiUrl + '/api/v1/auth/refresh')).some(
+        (cookie) => cookie.name === 'refreshToken'
+      )
+    ).toBe(false);
+    await expect(page).toHaveURL(adminUrl + '/login');
   });
 
   test('shift mutations survive full reloads and persist the final variance', async ({
@@ -216,12 +386,31 @@ test.describe.serial('database-backed admin operations', () => {
     );
 
     await page.goto(`${adminUrl}/inventory`, { waitUntil: 'networkidle' });
+    await page
+      .getByRole('combobox', { name: /^Cabang/ })
+      .selectOption('browser-branch');
     const row = page.getByTestId('inventory-row-browser-inventory');
+    const search = page.getByLabel('Cari produk atau pemasok');
+    await search.fill('Tidak ada produk ini');
+    await expect(row).toHaveCount(0);
+    await expect(page.getByText('Belum ada data yang cocok.')).toBeVisible();
+    await search.fill('Browser Inventory Item');
     await row.getByRole('button', { name: 'Adjust' }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).not.toBeVisible();
+    await row.getByRole('button', { name: 'Adjust' }).click();
+    await page.getByLabel('Current quantity').fill('101');
+    await page.getByRole('button', { name: 'Save inventory' }).click();
+    await expect(page.getByRole('dialog').getByRole('alert')).toContainText(
+      'Jumlah stok melebihi kapasitas.'
+    );
     await page.getByLabel('Current quantity').fill('75');
     await page.getByRole('button', { name: 'Save inventory' }).click();
     await expect(page.getByText(/inventory persisted\./)).toBeVisible();
     await page.reload({ waitUntil: 'networkidle' });
+    await page
+      .getByRole('combobox', { name: /^Cabang/ })
+      .selectOption('browser-branch');
     await expect(
       page.getByTestId('inventory-row-browser-inventory')
     ).toContainText('75 / 100 kg');
@@ -266,13 +455,27 @@ test.describe.serial('database-backed admin operations', () => {
     expect(await published.text()).not.toContain(title);
 
     await page.goto(`${adminUrl}/site-content`, { waitUntil: 'networkidle' });
+    const edit = page.getByRole('button', {
+      name: 'Edit homepage.hero',
+      exact: true,
+    });
+    if (await edit.isVisible()) {
+      await edit.click();
+      await expect(
+        page.getByRole('heading', { name: 'Edit Draft' })
+      ).toBeVisible();
+    }
     const draftTitle = `Private story ${randomUUID()}`;
     await page.getByLabel('Judul Konten').fill(draftTitle);
     await page.getByLabel('Isi Konten').fill('Draft internal untuk tinjauan.');
     await page.getByRole('button', { name: 'Simpan Draft' }).click();
-    await expect(page.getByText('Draft tersimpan dan tetap privat.')).toBeVisible();
+    await expect(
+      page.getByText('Draft tersimpan dan tetap privat.')
+    ).toBeVisible();
     await page.reload({ waitUntil: 'networkidle' });
     await expect(page.getByText(draftTitle, { exact: true })).toBeVisible();
-    await expect(page.getByText('Draft privat / UNVERIFIED')).toBeVisible();
+    await expect(
+      page.getByRole('listitem').filter({ hasText: draftTitle })
+    ).toContainText('Draft privat / UNVERIFIED');
   });
 });
