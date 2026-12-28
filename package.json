@@ -13,6 +13,7 @@
     "audit:scope": "node scripts/scope-integrity.mjs",
     "audit:reality": "node scripts/business-integrity-audit.mjs",
     "test:contracts": "node --test scripts/production-contracts.test.mjs",
+    "test:docs": "node scripts/check-docs.mjs",
     "test:production-smoke": "node scripts/production-smoke.mjs",
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
     "clean": "node scripts/clean.mjs",
@@ -26,6 +27,16 @@
     "turbo": "^2.10.12"
   },
   "packageManager": "pnpm@9.0.0",
+  "pnpm": {
+    "overrides": {
+      "axios@>=1 <1.22.0": "1.23.0",
+      "engine.io@>=6 <6.6.13": "6.6.13",
+      "es-toolkit@>=1 <1.53.1": "1.53.1",
+      "js-yaml@>=5 <5.4.1": "5.4.1",
+      "source-map-js@>=1 <1.2.2": "1.2.2",
+      "ws@>=8 <8.23.0": "8.23.4"
+    }
+  },
   "engines": {
     "node": ">=24.0.0 <25",
     "pnpm": ">=9.0.0 <10"

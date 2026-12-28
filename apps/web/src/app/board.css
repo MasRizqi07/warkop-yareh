@@ -37,6 +37,10 @@ body:has(.shop-main) { background: var(--paper); color: var(--ink); }
 .access input { padding:.7rem; min-width:0; width:100%; border:1px solid var(--muted-ink); border-radius:.5rem; font-size:1rem; }
 .access .opt-in { grid-template-columns:auto 1fr; align-items:center; gap:.85rem; min-height:44px; font-weight:500; }
 .access input[type="checkbox"] { width:1.4rem; height:1.4rem; accent-color:var(--action); }
+.access label.rating { display:flex; gap:.25rem; min-height:44px; min-width:44px; align-items:center; cursor:pointer; }
+.access label.rating:has(:checked) { text-decoration:underline; color:var(--action); }
+.access label.rating input { width:1.25rem; height:1.25rem; accent-color:var(--action); }
+.access form :is(fieldset,textarea) { min-width:0; max-width:100%; }
 .access button[type="submit"] { background:var(--ink); color:var(--paper); }
 .access button[type="submit"]:hover { background:var(--action); text-decoration:underline; }
 .access button:disabled { opacity:.7; }
@@ -96,7 +100,7 @@ body:has(.shop-main) { background: var(--paper); color: var(--ink); }
 .branch-address { font-size:1.08rem; color:var(--muted-ink); line-height:1.45; overflow-wrap:anywhere; }
 .branch-actions { flex-wrap:wrap; }
 .board-page { padding-block-start:clamp(2rem,6vw,5rem); }
-.board-page h1 { line-height:1.04; font-size:clamp(2.4rem,6vw,5rem); }
+.board-page h1 { line-height:1.08; font-size:clamp(2.25rem,6vw,5rem); overflow-wrap:anywhere; text-wrap:balance; }
 .board-page > p { margin-block:1.25rem; font-size:clamp(1.1rem,1.7vw,1.3rem); max-width:60ch; color:var(--muted-ink); }
 .board-page .branch-list { margin-top:2.5rem; }
 .board-page h2:not(.branch-label h2) { font-size:clamp(1.25rem,2.5vw,1.6rem); font-weight:750; }

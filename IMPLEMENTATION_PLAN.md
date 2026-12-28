@@ -1,6 +1,8 @@
 # Rencana implementasi Warkop Ya'reh
 
-**23 Desember 2026 · Usulan untuk ditinjau · Belum ada persetujuan implementasi atau rilis**
+**23 Desember 2026 · Pelaksanaan lokal F0 sampai F7 disetujui · Pembaruan 28 Desember 2026**
+
+[Bukti pengujian dan batas rilis](docs/release/LOCAL_QA.md) · [Galeri antarmuka](docs/screenshots/README.md) · [Indeks dokumen](docs/README.md)
 
 Pengunjung yang membuka situs dari ponsel harus bisa memilih Jetis Kulon atau Prapen, memeriksa informasi cabang, lalu membuka rute yang sesuai. Kalau daftar harga belum tersedia, situs tetap berguna. Staf perlu bisa memperbarui informasi tanpa menerbitkan draf atau mengubah pesanan yang sudah tercatat.
 
@@ -11,7 +13,7 @@ Pengunjung yang membuka situs dari ponsel harus bisa memilih Jetis Kulon atau Pr
 | Pilihan pemilik untuk sesi ini | Antislop DURING. Pertahankan kopi, krem, dan amber. Gunakan gaya papan menu warkop Surabaya dan pangkas efek dekoratif. Arah ini menggantikan neon, lapisan kaca, parallax, dan hover magnetik di [DESIGN.md](DESIGN.md) untuk rencana ini. |
 | Usulan tim teknik | Pertahankan monorepo, API modular dan rute yang masih digunakan. Perbaiki alur per bagian agar setiap perubahan dapat diuji dan dibatalkan sendiri. |
 | Belum diputuskan | Data terkini tiap cabang, hak foto, harga, layanan yang boleh diaktifkan, lingkungan rilis, anggaran dan jadwal. Lihat [daftar bukti pemilik](docs/phase-completion/OWNER_DATA_CHECKLIST.md). |
-| Batas pekerjaan sekarang | Dokumen rencana dan pemeriksaan lokal. Tidak mengubah aplikasi, data bisnis, skema, konfigurasi layanan, atau deployment. Nomor F di bawah hanya berlaku untuk rencana ini. |
+| Batas pelaksanaan | Perubahan aplikasi, skema dan pengujian pada mesin lokal. Gunakan data cabang yang sudah terverifikasi. Transaksi publik, pengiriman eksternal dan promosi rilis tetap ditutup. |
 
 ### Peta pelaksanaan
 
@@ -309,7 +311,7 @@ Pada PR yang menyentuh komentar, pertahankan alasan aturan bisnis, privasi, tran
 
 | Lingkungan | Bukti wajib | Kondisi sekarang |
 |---|---|---|
-| Lokal | Log awal dan ulang dengan exit code, build dua profil, DB/Redis, browser dan container | Parsial sesuai bagian 1 |
+| Lokal | Log awal dan ulang dengan exit code, build dua profil, DB/Redis, browser dan container | [Hasil dan batas pengujian](docs/release/LOCAL_QA.md) |
 | CI | URL run final beserta SHA aktual, seluruh job wajib lulus dan artefak tersimpan. Ulang jika kandidat berubah | Belum diverifikasi |
 | Staging | URL web, admin dan API yang tepat, SHA, data terisolasi, uji peran, pemulihan, provider sandbox untuk fitur terkait dan penerimaan pemilik | Belum diverifikasi |
 | Production | Otorisasi eksplisit, versi aktif, pemeriksaan independen domain dan konten, observasi error serta rekonsiliasi | NO-GO |
@@ -320,7 +322,11 @@ Siapkan dasbor dengan ID korelasi yang tidak memuat identitas pribadi, versi bui
 
 ## 8. Keputusan berikutnya
 
-**Rekomendasi persetujuan pertama hanya F0.** Setelah F0, tinjau hasil dua profil, tangkapan kondisi awal, daftar regresi, estimasi berbasis kapasitas dan kesiapan lingkungan. Mulai F1 setelah batas produk dan basis PR disepakati.
+Pemilik menyetujui implementasi lokal seluruh fase. Nomor PR menandai paket pekerjaan dalam rencana. Status implementasi dan pemeriksaan yang masih membutuhkan pemilik atau lingkungan lain tercatat di [laporan QA](docs/release/LOCAL_QA.md).
+
+### Dokumentasi GitHub
+
+Sesudah QA, ambil tangkapan Chromium untuk setiap tampilan unik, bedakan profil publik dan simulasi, lalu periksa teks gambar dan tautan relatif dari README. Rute pengalihan memakai gambar tujuan. Jaga laporan lama sebagai rekaman bertanggal dan hubungkan melalui indeks agar hasil historis tidak terbaca sebagai sertifikasi saat ini.
 
 | Keputusan pemilik | Diperlukan sebelum | Jika belum tersedia |
 |---|---|---|

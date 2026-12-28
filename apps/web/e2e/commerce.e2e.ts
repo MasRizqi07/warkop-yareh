@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
+// Browser routing must receive the simulated provider and failed quote requests.
+test.use({ serviceWorkers: 'block' });
+
 async function documentView(page:Page, name:string) {
   if (process.env.CAPTURE_DOCS !== '1' || page.context().browser()?.browserType().name() !== 'chromium') return;
   expect(process.env.E2E_PROFILE).toBe('fixture');
@@ -12,7 +15,7 @@ async function documentView(page:Page, name:string) {
   expect(await page.locator('body').innerText()).not.toMatch(/Bearer\s+|eyJ[\w-]+\.[\w-]+\.|access_token|refreshToken|[\w.+-]+@(?!example\.test\b)/i);
   for (const [label,width] of [['desktop',1280],['mobile',390]] as const) {
     await page.setViewportSize({width, height:width === 390 ? 844 : 900});
-    await page.screenshot({path:resolve('docs/screenshots/customer',name+'-'+label+'.png'),fullPage:true,animations:'disabled'});
+    await page.screenshot({path:resolve('docs/screenshots/customer',name+'-'+label+'.png'),fullPage:label==='desktop',animations:'disabled'});
     expect.soft(await page.evaluate(()=>document.documentElement.scrollWidth),name).toBeLessThanOrEqual(width);
   }
   await page.setViewportSize({width:1280,height:900});
@@ -265,6 +268,10 @@ for (const mode of ['dine-in', 'takeaway'] as const) {
         const result = await page.goto(path, {waitUntil:'networkidle'});
         expect(result?.status(),path).toBe(200);
         await expect(page).not.toHaveURL(/\/login/);
+        if (name === 'review') {
+          await expect(page.getByText('Kamu bisa memberi ulasan setelah pesanan selesai.')).toBeVisible();
+          await expect(page.getByRole('button',{name:'Kirim ulasan'})).toHaveCount(0);
+        }
         await documentView(page,name);
       }
     }
@@ -282,13 +289,19 @@ test('cart hides stale totals while loading, reports quote errors, and retries w
   const pending = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route('**/orders/quote', async (route) => {
+  const failQuote = async (route: import('playwright/test').Route) => {
     await pending;
     await route.fulfill({
       status: 503,
+      headers: {
+        'Access-Control-Allow-Origin': process.env.E2E_WEB_URL!,
+        'Access-Control-Allow-Credentials': 'true',
+      },
       json: { error: { message: 'Quote unavailable for test' } },
     });
-  });
+  };
+  await page.context().route('**/orders/quote', failQuote);
+  const simulated = page.waitForResponse(response => response.url().endsWith('/orders/quote') && response.status() === 503);
   await page
     .getByRole('button', { name: 'Tambah Browser Test Latte', exact: true })
     .click();
@@ -300,13 +313,14 @@ test('cart hides stale totals while loading, reports quote errors, and retries w
   );
   await expect(page.getByText('Belum tersedia', { exact: true })).toBeVisible();
   release();
+  await simulated;
   await expect(
     page.getByRole('heading', { name: 'Harga belum dapat dikonfirmasi' })
   ).toBeVisible();
   await expect(page.getByText('Estimasi Total', { exact: true })).toHaveCount(
     0
   );
-  await page.unroute('**/orders/quote');
+  await page.context().unroute('**/orders/quote', failQuote);
   await page.getByRole('button', { name: 'Coba lagi' }).click();
   await expect(
     page.getByText('Estimasi Total', { exact: true }).locator('..')

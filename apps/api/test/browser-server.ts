@@ -102,9 +102,13 @@ async function bootstrap() {
       where: { id: branch.id },
       update: {},
       create: {
-        id: branch.id, slug: branch.slug, name: branch.name,
-        address: branch.address.street, city: branch.address.city,
-        province: branch.address.province, phone: branch.phone,
+        id: branch.id,
+        slug: branch.slug,
+        name: branch.name,
+        address: branch.address.street,
+        city: branch.address.city,
+        province: branch.address.province,
+        phone: branch.phone,
         isMainBranch: false,
       },
     });

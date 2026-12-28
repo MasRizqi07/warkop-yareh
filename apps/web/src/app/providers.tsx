@@ -38,7 +38,16 @@ export function Providers({ children }: { children: React.ReactNode }) {
       const auth = useAuthStore.getState();
       if (!auth.user) return;
       try {
-        if (event.newValue && JSON.parse(event.newValue)?.state?.user?.id === auth.user.id) return;
+        const nextId = event.newValue && JSON.parse(event.newValue)?.state?.user?.id;
+        if (nextId === auth.user.id) return;
+        if (nextId) {
+          // Do not overwrite the new tab's account with a persisted logout.
+          queryClient.clear();
+          useCheckoutStore.getState().resetCheckout();
+          useCartStore.getState().clearCart();
+          window.location.reload();
+          return;
+        }
       } catch {
         // A corrupt session cannot establish the previous identity.
       }

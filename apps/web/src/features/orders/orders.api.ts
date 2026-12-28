@@ -79,7 +79,7 @@ export async function initializePayment(
 }
 
 export async function getOrder(orderId: string): Promise<OrderDto> {
-  const response = await api.get<ApiEnvelope<OrderDto>>(`/orders/${orderId}`);
+  const response = await api.get<ApiEnvelope<OrderDto>>(`/orders/${encodeURIComponent(orderId)}`);
   return response.data.data;
 }
 

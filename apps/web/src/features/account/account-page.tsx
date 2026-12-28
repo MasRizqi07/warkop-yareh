@@ -273,8 +273,10 @@ export default function AccountPage() {
                             <p className="my-3 text-sm text-text-muted">
                               Rp {product.price.toLocaleString('id-ID')}
                             </p>
-                            {customer.checkout && <Button
+                            {customer.checkout && !product.customizations?.length && <Button
                               onClick={() => {
+                                const branchId = product.branchAvailability?.[0];
+                                if (!branchId || !selectBranch(branchId)) return;
                                 addItem(product, 1);
                                 setNotice(`${product.name} masuk keranjang.`);
                               }}

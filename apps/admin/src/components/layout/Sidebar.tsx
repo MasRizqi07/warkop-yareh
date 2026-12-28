@@ -99,6 +99,7 @@ export function Sidebar({ compact = false, onToggle, onClose }: Props) {
                     return (
                       <li key={href}>
                         <Link
+                          prefetch={false}
                           href={href}
                           title={item.label}
                           aria-current={pathname === href ? 'page' : undefined}

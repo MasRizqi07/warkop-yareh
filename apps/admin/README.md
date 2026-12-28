@@ -1,36 +1,14 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Portal staf
 
-## Getting Started
+[Repositori](../../README.md) · [Galeri staf](../../docs/screenshots/admin/README.md) · [Matriks peran dan rute](../../docs/phase-completion/ADMIN_ROUTE_MATRIX.md)
 
-First, run the development server:
+![Halaman pesanan dari simulasi lokal](../../docs/screenshots/admin/orders-desktop.png)
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+Portal memeriksa sesi sebelum membuka pekerjaan staf. [Aturan navigasi](src/lib/access.ts) membatasi pilihan di layar. Pemeriksaan server tetap menentukan akses ke data dan perubahan cabang.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- Saat shift belum aktif, kasir bisa membaca katalog. Pembayaran tetap terkunci.
+- Saat revisi berubah, baca ulang data sebelum menyimpan. Draf yang sudah ada harus dibuka melalui tindakan edit.
+- Tinjau cabang aktif dan satuan sebelum mengubah stok. Bahan mentah tidak berkurang otomatis per item penjualan.
+- Saat koneksi waktu nyata pulih, pastikan isi dapur dan meja cocok dengan data API.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+[Pengujian browser](../web/e2e/admin-operations.e2e.ts) memakai akun sintetis di port 3007. Ikuti [panduan Docker lokal](../../docs/DEVELOPMENT_GUIDE.md).

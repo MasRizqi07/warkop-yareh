@@ -12,10 +12,13 @@ export const api = axios.create({
   },
 });
 
-// Request Interceptor: Attach Access Token
+type SessionRequest = InternalAxiosRequestConfig & { _retry?: boolean; _account?: string };
 api.interceptors.request.use((config) => {
-  const token = useAuthStore.getState().accessToken;
-  if (token && config.headers) {
+  const { accessToken: token, user } = useAuthStore.getState();
+  const request = config as SessionRequest;
+  if (request._retry && request._account !== user?.id) throw new Error('Sesi akun berubah');
+  request._account = user?.id;
+  if (token && config.headers && !config.headers.Authorization) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
@@ -56,17 +59,19 @@ export function refreshAccessToken(): Promise<string> {
 }
 
 api.interceptors.response.use((response) => response, async (error: AxiosError) => {
-  const request = error.config as (InternalAxiosRequestConfig & { _retry?: boolean }) | undefined;
+  const request = error.config as SessionRequest | undefined;
   if (error.response?.status !== 401 || !request || request._retry || !canAttemptRefresh(request.url)) throw error;
   request._retry = true;
-  const currentToken = useAuthStore.getState().accessToken;
+  const session = useAuthStore.getState();
+  if (!session.user || request._account !== session.user.id) throw error;
+  const currentToken = session.accessToken;
   try {
     const token = currentToken && request.headers.Authorization !== `Bearer ${currentToken}`
       ? currentToken : await refreshAccessToken();
     request.headers.Authorization = `Bearer ${token}`;
     return await api(request);
   } catch (refreshError) {
-    if (axios.isAxiosError(refreshError) && [401, 403].includes(refreshError.response?.status ?? 0)) {
+    if (session.user === useAuthStore.getState().user && axios.isAxiosError(refreshError) && [401, 403].includes(refreshError.response?.status ?? 0)) {
       useAuthStore.getState().logout();
     }
     throw refreshError;

@@ -61,6 +61,8 @@ export default function TablesDashboardPage() {
   useEffect(() => {
     if (!branchId) return;
     const socket = io(SOCKET_URL, {
+      transports: ['websocket', 'polling'],
+      tryAllTransports: true,
       auth: (callback) => callback({ token: getAdminToken() }),
     });
     socket.on('connect', () => {

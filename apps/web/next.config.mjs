@@ -3,13 +3,16 @@ import { fileURLToPath } from 'node:url';
 const workspaceRoot = fileURLToPath(new URL('../..', import.meta.url));
 const isPreviewDeployment = process.env.VERCEL_ENV === 'preview';
 const privatePaths = ['account', 'profile', 'orders', 'order', 'cart', 'checkout', 'payment', 'otp', 'auth', 'login', 'register', 'qr', 'table', 'offline'];
-const reportOnlyCsp = [
+const apiOrigin = new URL(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').origin;
+const socketOrigin = new URL(process.env.NEXT_PUBLIC_WS_URL || apiOrigin).origin.replace(/^http/, 'ws');
+const csp = [
+  "frame-ancestors 'none'",
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://app.sandbox.midtrans.com https://app.midtrans.com",
+  "script-src 'self' 'unsafe-inline'" + (process.env.NODE_ENV === 'development' ? " 'unsafe-eval'" : ''),
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "img-src 'self' data: blob: https://lh3.googleusercontent.com https://images.unsplash.com https://app.sandbox.midtrans.com https://app.midtrans.com",
+  "img-src 'self' data: blob: https:",
   "font-src 'self' data: https://fonts.gstatic.com",
-  "connect-src 'self' http://localhost:* http://127.0.0.1:* https://*.vercel.app https://app.sandbox.midtrans.com https://app.midtrans.com https://api.midtrans.com https://api.sandbox.midtrans.com",
+  "connect-src 'self' " + apiOrigin + ' ' + socketOrigin + ' ' + socketOrigin.replace(/^ws/, 'http'),
   "frame-src 'self' https://app.sandbox.midtrans.com https://app.midtrans.com",
   "object-src 'none'",
   "base-uri 'self'",
@@ -27,8 +30,7 @@ const securityHeaders = [
     key: 'Permissions-Policy',
     value: 'camera=(), microphone=(), geolocation=()',
   },
-  { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
-  { key: 'Content-Security-Policy-Report-Only', value: reportOnlyCsp },
+  { key: 'Content-Security-Policy', value: csp },
 ];
 
 if (process.env.NEXT_PUBLIC_TEST_CATALOG === 'true') {

@@ -74,6 +74,7 @@ jobs:
         run: |
           pnpm audit:reality
           pnpm test:contracts
+          pnpm test:docs
 
       # Prisma output is intentionally gitignored and must be generated for
       # the runner platform before typechecking or building.

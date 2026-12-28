@@ -84,6 +84,8 @@ function KitchenQueue({ branchId }: { branchId: string }) {
   const reloadOrders = resource.reload;
   useEffect(() => {
     const socket = io(SOCKET_URL, {
+      transports: ['websocket', 'polling'],
+      tryAllTransports: true,
       auth: (callback) => callback({ token: getAdminToken() }),
     });
     let refresh = 0;

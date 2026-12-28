@@ -1,197 +1,149 @@
-# 💻 Local Development Guide
+# Menjalankan Warkop Ya'reh secara lokal
 
-## Project: Warkop Ya'reh Digital Platform
+[Indeks](README.md) · [Hasil QA](release/LOCAL_QA.md) · [Galeri](screenshots/README.md) · [CI](../.github/workflows/ci.yml)
 
-This document describes the onboarding, setup, and testing procedures for developers working in the **Warkop Ya'reh** monorepo workspace.
+Gunakan terminal PowerShell 7 dari akar repositori, Node.js sesuai [versi proyek](../.node-version), pnpm 9.0.0 dan Docker dengan Linux containers. Tutup server Next dan API manual sebelum Playwright berjalan. Pakai checkout tanpa berkas lingkungan produksi.
 
----
+## 1. Siapkan dependensi
 
-## 1. Local Machine Requirements
-
-Before beginning local setup, verify you have installed:
-
-1. **Node.js**: `v24.x` (use the exact baseline in `.node-version`)
-2. **pnpm**: `v9.0.0` or higher
-3. **Docker Engine / Desktop**: For running local databases
-4. **Git**: Core version control
-
----
-
-## 2. Onboarding Setup Procedure
-
-### Step 2.1: Clone and Workspace Initialization
-
-```bash
-git clone https://github.com/your-username/warkop-yareh.git
-cd warkop-yareh
-pnpm install
+```powershell
+node --version
+pnpm --version
+docker version
+pnpm install --frozen-lockfile
+pnpm --filter @warkop-yareh/database run db:generate
+pnpm exec playwright install chromium webkit
 ```
 
-### Step 2.2: Infrastructure Spin Up
+Untuk melihat beranda saja, ikuti [langkah singkat](../README.md#menjalankan-proyek). Untuk pengujian penuh, lanjutkan di sesi terminal yang sama.
 
-Launch the local PostgreSQL database and Redis cluster containers:
+## 2. Buat layanan sekali pakai
 
-```bash
-cd infra/docker
-docker-compose up -d
+> [!CAUTION]
+> Server browser dan tes integrasi menulis serta membersihkan data. Pakai database kosong khusus tes. Jangan gunakan URL development yang berisi data penting. Contoh ini hanya membuka port di loopback.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$id = [guid]::NewGuid().ToString('N').Substring(0,8)
+$env:POSTGRES_PASSWORD = [guid]::NewGuid().ToString('N')
+$env:REDIS_URL = 'redis://127.0.0.1:56382'
+$env:DATABASE_URL = "postgresql://ci:$($env:POSTGRES_PASSWORD)@127.0.0.1:55482/warkop_audit"
+docker run --rm -d --name "wy-db-$id" -p 127.0.0.1:55482:5432 -e POSTGRES_USER=ci -e POSTGRES_PASSWORD -e POSTGRES_DB=warkop_audit --health-cmd "pg_isready -U ci -d warkop_audit" --health-interval 2s --health-retries 20 postgres:16
+docker run --rm -d --name "wy-cache-$id" -p 127.0.0.1:56382:6379 redis:7-alpine
+docker exec "wy-cache-$id" redis-cli ping
+for ($i=0; $i -lt 45; $i++) {
+  if ((docker inspect "wy-db-$id" --format '{{.State.Health.Status}}') -eq 'healthy') { break }
+  Start-Sleep 1
+}
+if ($i -eq 45) { throw 'PostgreSQL belum siap' }
+node scripts/validate-database-target.mjs integration
+pnpm --filter @warkop-yareh/database run db:migrate:deploy
 ```
 
-This deploys:
+Jika port terpakai, ubah port host di argumen Docker dan URL yang sesuai. Pertahankan nama database `warkop_audit`. Bila salah satu perintah berhenti, periksa hasilnya sebelum melanjutkan.
 
-- **PostgreSQL** on `localhost:5432` (User: `postgres`, Password: `password`, DB: `warkop_yareh`)
-- **Redis** on `localhost:6379`
+## 3. Periksa kontrak dan penyimpanan
 
-### Step 2.3: Configure Local Environment Variables
-
-Create `.env` files in:
-
-1. `apps/web/.env.local`
-2. `apps/api/.env`
-3. `packages/database/.env`
-
-Example variables config (`apps/api/.env`):
-
-```env
-# Relational DB Url
-DATABASE_URL="postgresql://postgres:password@localhost:5432/warkop_yareh?schema=public"
-
-# Redis Cache broker url
-REDIS_URL="redis://localhost:6379"
-
-# Midtrans configuration values (Sandbox Mode)
-MIDTRANS_CLIENT_KEY="your-sandbox-client-key"
-MIDTRANS_SERVER_KEY="your-sandbox-server-key"
-MIDTRANS_IS_PRODUCTION=false
-
-# CORS Allowed Origin
-CORS_ALLOWED_ORIGIN="http://localhost:3000"
+```powershell
+pnpm audit:scope
+pnpm audit:reality
+pnpm test:contracts
+pnpm test:docs
+pnpm exec turbo run typecheck --force --concurrency=1
+pnpm exec turbo run lint --force --concurrency=1 -- --max-warnings=0
+pnpm exec turbo run test --force --concurrency=1
+pnpm --filter @warkop-yareh/api run test:e2e
 ```
 
-### Step 2.4: Sync Schema and Database Seed
+Turbo menjalankan pengujian persistensi API. Jalankan `pnpm --filter @warkop-yareh/api run test:persistence` untuk mengulang checkout dan operasi saja. Tunggu sampai selesai sebelum menjalankan tes browser. Dua proses yang memakai data sama bisa mengubah stok atau menutup shift yang sedang diuji.
 
-Push the Prisma schemas directly to your local database container and populate initial configurations:
+## 4. Uji dua profil
 
-```bash
-pnpm --filter @warkop-yareh/database db:migrate:deploy
-pnpm --filter @warkop-yareh/database db:seed
+[Pengatur profil](../scripts/profile.mjs) memasang flag sebelum kompilasi. Kedua profil memakai direktori hasil build yang sama. Jalankan berurutan dan akhiri dengan profil publik. Jangan unggah hasil build fixture.
+
+| Profil | Yang dijalankan Playwright | Data |
+|---|---|---|
+| `fixture` | Web 3006, portal 3007 dan API 4006 | PostgreSQL dan Redis lokal. Data sintetis, transport email dan pembayaran uji. |
+| `public` | Web 3006 | Enam kemampuan dimatikan. Tes mencegat permintaan API untuk skenario cabang, data kosong dan kesalahan. |
+
+```powershell
+node scripts/profile.mjs fixture unit
+node scripts/profile.mjs fixture build
+node scripts/profile.mjs fixture test
+node scripts/profile.mjs public unit
+node scripts/profile.mjs public build
+node scripts/profile.mjs public test
 ```
 
----
+Tambahkan `webkit` atau `chromium` setelah `test` untuk satu mesin. [Konfigurasi Playwright](../playwright.config.ts) memulai ulang server antar mesin. Jika gagal, lihat nama skenario dan jejak di `test-results` sebelum mengulang. Jangan unggah jejak sesi privat.
 
-## 3. Daily Command Matrix (Audited)
+### Memperbarui gambar GitHub
 
-Run commands using Turborepo filters:
+Atur `$env:CAPTURE_DOCS = '1'` sebelum langkah 4. Jalankan kedua profil termasuk Chromium. Setelah selesai, jalankan perintah ini.
 
-### 3.1 Development & Build
-
-```bash
-# Start all apps & packages concurrently
-pnpm dev
-
-# Build production bundles for all apps
-pnpm build
-
-# Run formatting with Prettier
-pnpm format
-
-# Scan for ESLint errors
-pnpm lint
+```powershell
+Remove-Item Env:CAPTURE_DOCS -ErrorAction SilentlyContinue
+pnpm test:docs
+git status --short -- docs/screenshots
 ```
 
-### 3.2 Testing Commands (H-01 Audit Fix)
+Buka [galeri](screenshots/README.md). Periksa keterbacaan, data uji, tepi layar, navigasi dan teks alternatif. Pastikan tidak ada token, alamat pribadi, nomor pelanggan atau halaman penyedia. Pemeriksa otomatis memeriksa jalur lokal, kapitalisasi, tautan gambar, header PNG dan ukuran. Periksa isi gambar secara visual.
 
-To maintain our target **80% coverage threshold**, run:
+## Pratinjau situs dengan API Docker
 
-```bash
-# Execute unit tests using Vitest across workspaces
-pnpm test
+Untuk melihat data cabang melalui API asli, mulai dengan layanan kosong dari langkah 2 di terminal terpisah. Jangan gunakan database yang sudah diisi transaksi simulasi. Periksa apakah port 3006 dan 4006 tersedia. Hentikan Playwright sebelum menjalankan pratinjau.
 
-# Run database integration tests using Testcontainers
-pnpm --filter @warkop-yareh/database test:integration
-
-# Run Playwright E2E customer journey browser scripts
-pnpm --filter @warkop-yareh/web test:e2e
-
-# Run API contract validation tests using Supertest
-pnpm --filter @warkop-yareh/api test:api
+```powershell
+$env:NODE_ENV = 'production'
+$env:SEED_BOOTSTRAP_STAFF = 'false'
+node scripts/validate-database-target.mjs integration
+pnpm --filter @warkop-yareh/database run db:seed
+Remove-Item Env:NODE_ENV, Env:SEED_BOOTSTRAP_STAFF
+node scripts/profile.mjs public build
+docker build -t wy-api:local -f apps/api/Dockerfile .
+docker network create "wy-$id"
+docker network connect "wy-$id" "wy-db-$id"
+docker network connect "wy-$id" "wy-cache-$id"
+$dbHost = $env:DATABASE_URL
+$redisHost = $env:REDIS_URL
+try {
+  $env:DATABASE_URL = "postgresql://ci:$($env:POSTGRES_PASSWORD)@wy-db-${id}:5432/warkop_audit"
+  $env:REDIS_URL = "redis://wy-cache-${id}:6379"
+  $env:JWT_SECRET = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+  $env:JWT_REFRESH_SECRET = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+  docker run --rm -d --name "wy-api-$id" --network "wy-$id" -p 127.0.0.1:4006:4000 -e NODE_ENV=test -e DATABASE_URL -e REDIS_URL -e JWT_SECRET -e JWT_REFRESH_SECRET -e PUBLIC_ORDERING=false -e ONLINE_PAYMENT=false -e TABLE_ORDERING=false -e QR_ORDERING=false -e OPERATIONS=false -e ANALYTICS=false -e MIDTRANS_IS_PRODUCTION=false -e FRONTEND_URL=http://127.0.0.1:3006 -e ADMIN_URL=http://127.0.0.1:3007 wy-api:local
+} finally {
+  $env:DATABASE_URL = $dbHost
+  $env:REDIS_URL = $redisHost
+  Remove-Item Env:JWT_SECRET, Env:JWT_REFRESH_SECRET
+}
+$env:NEXT_PUBLIC_API_URL = 'http://127.0.0.1:4006/api/v1'
+$env:NEXT_PUBLIC_WS_URL = 'http://127.0.0.1:4006'
+pnpm --filter @warkop-yareh/web exec next start --hostname 127.0.0.1 --port 3006
 ```
 
----
+Buka [status API](http://127.0.0.1:4006/health) dan [situs lokal](http://127.0.0.1:3006). Harapannya dua cabang, katalog kosong dan tidak ada akun staf bawaan. Mode test dipakai di API lokal. Kunci penyedia tidak diperlukan.
 
-## 4. Git, Hooks & Database Migrations (Audited)
+Tekan Ctrl+C untuk menghentikan web. Dengan API Docker tetap aktif, uji perpindahan cabang dan galeri tanpa mencegat permintaan API. Playwright akan memulai dan menghentikan server web sementara.
 
-### 4.1 Pre-commit Hooks (L-02 Audit Fix)
+```powershell
+$env:E2E_PUBLIC_API = '1'
+$env:E2E_PROFILE = 'public'
+try {
+  pnpm exec playwright test -g "Docker preview"
+} finally {
+  Remove-Item Env:E2E_PUBLIC_API, Env:E2E_PROFILE
+}
+```
 
-We enforce formatting and linting gates on commit using **Husky** and **lint-staged**:
+Sesudah pengujian pratinjau, jalankan `docker stop "wy-api-$id"` sebelum langkah 5 dan `docker network rm "wy-$id"` sesudahnya.
 
-- To setup hooks locally:
-  ```bash
-  pnpm husky install
-  ```
-- Every `git commit` triggers a staged lint scan. Files with failures will block the commit until resolved.
+## 5. Tutup layanan uji
 
-### 4.2 Zero-Downtime Database Migrations (L-04 Audit Fix)
+Perintah berikut hanya untuk dua container yang dibuat di langkah 2. Penutupan menghapus data sementaranya.
 
-As the schema grows, database migrations must utilize the **Expand-Contract (Parallel Change)** pattern to prevent operational downtime:
-
-1. **Expand**: Deploy schema additions (e.g. adding a new table or nullable column) using `prisma migrate deploy`.
-2. **Transition**: Deploy updated application code to write to both the old and new columns.
-3. **Contract**: Deploy code reading only from the new column, then execute a final migration to safely drop the deprecated database elements.
-
----
-
-## 5. API Gateway Versioning & CORS (Audited)
-
-### 5.1 API Versioning Path (L-03 Audit Fix)
-
-NestJS handles URI path versioning:
-
-- Core path: `/api/v1/...` (e.g. `/api/v1/orders`).
-- Route deprecation is announced by adding standard `Sunset` and `Deprecation` timestamps to endpoint response headers, ensuring legacy frontend clients do not break during API contracts changes.
-
-### 5.2 Local CORS Configurations (H-05 Audit Fix)
-
-To prevent cross-origin request blockages, developers must map local environments to allow:
-
-- **Allowed Origin**: `http://localhost:3000` (Customer web) and `http://localhost:3001` (Admin panel).
-- **Allowed Headers**: `Content-Type`, `Authorization`, and `x-branch-id`.
-- **Allow Credentials**: `true` is mandated to allow JWT cookies.
-
----
-
-## 6. Secrets Management Strategy (L-01 Audit Fix)
-
-- **Local Development**: Strictly managed through local `.env` files (git-ignored).
-- **Staging & Production**: Secrets (such as database credentials, JWT signer keys, and Midtrans credentials) are managed in **AWS Secrets Manager** (or GCP Secret Manager). Variables are dynamically injected into ECS Fargate containers during task launches, preventing raw secrets leakage in GitHub checkouts.
-
----
-
-## 7. CI/CD Deployment Pipelines (H-03 Audit Fix)
-
-We utilize GitHub Actions to build, test, and deploy applications in the monorepo.
-
-- **Pipeline Flow (Branch PR ➡️ main)**:
-  1. **Build Gate**: Enforces parallel build checks across workspaces using Turborepo caches (`pnpm build`).
-  2. **Test Gate**: Runs Vitest suite, integration test containers, and ESLint scans. Failures block merges.
-  3. **Frontend Deploy**: Changes in `apps/web` or `apps/admin` auto-trigger Vercel production deployment updates.
-  4. **API Container Build**: Merges to `main` compile the API into a Docker image, scan dependencies for vulnerabilities using Snyk, and push the image to AWS ECR.
-  5. **Fargate Promotion**: Triggers a Blue-Green deployment on AWS ECS, promoting traffic only after passing target health status checks.
-
----
-
-## 8. Troubleshooting FAQ (L-06 Audit Fix)
-
-#### Q1: Docker database port conflict (`5432` or `6379` already in use)
-
-- **Cause**: A local PostgreSQL or Redis service is already running on your host machine.
-- **Fix**: Stop the local host services using `sudo systemctl stop postgresql` (Linux) or by stopping local SQL servers on Windows before launching `docker-compose up -d`.
-
-#### Q2: Prisma database client schema drift
-
-- **Cause**: Your local database schema is out of sync with Prisma models after pulling git changes.
-- **Fix**: Create a reviewed Prisma migration for schema changes, then execute `pnpm --filter @warkop-yareh/database db:migrate:deploy`. Reserve `db:push` for disposable local prototypes because it bypasses the reviewed migration history.
-
-#### Q3: PNPM workspace dependency resolution errors
-
-- **Cause**: Stale lockfiles or cached package conflicts.
-- **Fix**: Run `pnpm clean` to erase all local `node_modules` folders, then execute `pnpm install` at the root directory to rebuild clean symlinks.
+```powershell
+docker stop "wy-db-$id" "wy-cache-$id"
+Remove-Item Env:POSTGRES_PASSWORD, Env:DATABASE_URL, Env:REDIS_URL
+```
