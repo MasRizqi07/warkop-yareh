@@ -2,7 +2,7 @@ import { pageMetadata } from '@/lib/seo';
 
 export const metadata = pageMetadata(
   'Galeri',
-  'Status dokumentasi foto outlet Jetis Kulon dan Prapen. Foto lokasi ditampilkan setelah bukti dan izin publikasinya diverifikasi.',
+  "Kenali papan nama dan ruang dalam Warkop Ya'reh Jetis Kulon. Temukan juga alamat dan Instagram cabang Prapen.",
   '/gallery'
 );
 

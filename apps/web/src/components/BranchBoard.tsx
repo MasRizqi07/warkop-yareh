@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { Navigation, Phone } from 'lucide-react';
 import { VERIFIED_BRANCHES, type VerifiedBranchFixture } from '@warkop-yareh/types';
 import { branchAddress } from '@/lib/seo';
+import { PrapenInstagram } from './PrapenInstagram';
 
 export function branchLabel(branch: VerifiedBranchFixture) {
   return branch.slug === 'jetis-kulon' ? 'Jetis Kulon' : branch.slug === 'prapen' ? 'Prapen' : branch.name;
@@ -25,6 +26,7 @@ export function BranchBoard({compact=false, contact=false}: {compact?:boolean;co
           {contact && (branch.phone ?
             <a className="board-link" href={'tel:'+branch.phone}><Phone size={16} aria-hidden/>{branch.phone}</a>
             : <p>Nomor telepon belum tersedia.</p>)}
+          {contact && branch.slug === 'prapen' && <PrapenInstagram />}
         </div>
         <div className="branch-actions">
           {!compact && !contact && <Link className="board-link" href={'/menu?cabang='+branch.slug}>Menu {name}</Link>}

@@ -12,6 +12,7 @@ import { customer } from '@/lib/feature-flags';
 import { TEST_CATALOG_ENABLED } from '@/lib/test-catalog';
 import { branchLabel } from '@/components/BranchBoard';
 import { MenuPhoto } from '@/components/MenuPhoto';
+import { PrapenInstagram } from '@/components/PrapenInstagram';
 
 function Menu() {
   const params = useSearchParams();
@@ -26,6 +27,7 @@ function Menu() {
     ? runtimeBranches.map(b => ({id:b.id, name:b.name, label:b.name}))
     : VERIFIED_BRANCHES.map(b => ({id:b.id, name:b.name, label:branchLabel(b)}));
   const current = choices.find(b => b.id === (selected ?? active?.id ?? VERIFIED_BRANCHES[0].id));
+  const branch = VERIFIED_BRANCHES.find(b => b.id === current?.id);
   const label = current?.label ?? 'cabang ini';
   const catalog = useCatalog(active?.id);
   const products = catalog.data?.products ?? [];
@@ -39,6 +41,13 @@ function Menu() {
   const loading = branches.isLoading || catalog.isFetching;
   const failed = branches.isError || !active || catalog.isError;
   const product = !loading && !failed ? products.find(item => item.id === customizing) : null;
+
+  const contact = branch && <div className="menu-contact">
+    <Link className="board-link" href={'/outlets/'+branch.slug}>Lihat alamat cabang</Link>
+    {branch.slug === 'jetis-kulon' && <Link className="board-link" href="/gallery">Lihat suasana</Link>}
+    {branch.phone && <a className="board-link" href={'tel:'+branch.phone}>Telepon {label}</a>}
+    {branch.slug === 'prapen' && <PrapenInstagram />}
+  </div>;
 
   return <>
     <div className="menu-select" role="group" aria-label="Pilih cabang">
@@ -56,11 +65,12 @@ function Menu() {
        <h2>Menu {label} belum bisa dimuat.</h2>
        <p>{!branches.isError && !active ? 'Cabang belum terhubung. Pilih cabang lain atau coba lagi.' : 'Periksa koneksi lalu muat ulang menu.'}</p>
        <button type="button" onClick={() => void (!active ? branches.refetch() : catalog.refetch())}>Coba lagi</button>
+       {contact}
      </section> :
      products.length === 0 ? <section className="menu-notice" role="status">
        <h2>Menu {label} belum diterbitkan.</h2>
        <p>Kamu bisa melihat menu dan harga langsung di cabang.</p>
-       <Link className="board-link" href={current && VERIFIED_BRANCHES.some(b => b.id === current.id) ? '/outlets/'+current.id : '/outlets'}>Lihat alamat cabang</Link>
+       {contact ?? <Link className="board-link" href="/outlets">Lihat alamat cabang</Link>}
      </section> : <section className="menu-list" data-testid="published-menu">
        <h2>Menu {label}</h2>
        <div className="menu-filter">

@@ -1,4 +1,5 @@
 import { Footer } from '@/components/layout/footer';
+import './storefront.css';
 export default function MarketingLayout({
   children,
 }: {

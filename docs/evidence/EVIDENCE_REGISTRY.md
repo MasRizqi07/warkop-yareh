@@ -1,5 +1,7 @@
 # Evidence Registry — Photographic & Documentary Artifacts
 
+> **29 December 2026 update.** The user independently supplied a Jetis Kulon storefront photo identical to `unnamed.webp` and authorized a cropped web copy. The original remains quarantined. The [approved derivative](../REDESIGN.md) excludes the bottom 200 pixels and embedded metadata. This approval does not cover other archive entries.
+
 **Document Status:** ACTIVE / RESTRICTED REFERENCE  
 **Date:** 2026-10-16  
 **Source Baseline:** `origin/main@6aabb9e`  

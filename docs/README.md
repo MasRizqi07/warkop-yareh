@@ -4,6 +4,7 @@
 
 | Kalau ingin… | Mulai dari sini |
 |---|---|
+| Meninjau arah tampilan pengunjung | [Rencana desain, sumber foto dan keputusan per cabang](REDESIGN.md) |
 | Meninjau implementasi | [Rencana F0 sampai F7](../IMPLEMENTATION_PLAN.md) dan [hasil pengujian lokal](release/LOCAL_QA.md) |
 | Menjalankan proyek | [Panduan Docker, pnpm dan Playwright](DEVELOPMENT_GUIDE.md) |
 | Mengubah informasi cabang | [Fakta bisnis](business/BUSINESS_TRUTH.md) dan [bukti yang masih dibutuhkan](phase-completion/OWNER_DATA_CHECKLIST.md) |

@@ -1,5 +1,7 @@
 # Hasil pengujian lokal Warkop Ya'reh
 
+Untuk perubahan tampilan pengunjung setelah laporan ini, lihat [pengujian desain 29 Desember 2026](../REDESIGN.md).
+
 [README](../../README.md) · [Rencana F0 sampai F7](../../IMPLEMENTATION_PLAN.md) · [Ulangi pengujian](../DEVELOPMENT_GUIDE.md) · [Galeri](../screenshots/README.md)
 
 **28 Desember 2026 · Windows · pengujian lokal**
