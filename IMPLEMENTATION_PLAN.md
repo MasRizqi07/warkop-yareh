@@ -1,5 +1,7 @@
 # Rencana implementasi Warkop Ya'reh
 
+[Pembaruan 29 Desember 2026 untuk situs pengunjung, izin foto dan hasil pengujian](docs/REDESIGN.md)
+
 **23 Desember 2026 · Pelaksanaan lokal F0 sampai F7 disetujui · Pembaruan 28 Desember 2026**
 
 [Bukti pengujian dan batas rilis](docs/release/LOCAL_QA.md) · [Galeri antarmuka](docs/screenshots/README.md) · [Indeks dokumen](docs/README.md)

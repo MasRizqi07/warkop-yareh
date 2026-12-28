@@ -2,9 +2,9 @@
 
 Dua tempat ngopi 24 jam di Surabaya. Pengunjung bisa memilih Jetis Kulon atau Prapen, membuka rute, melihat kontak yang tersedia dan memeriksa menu cabang. Staf mengelola konten dan operasional lewat portal tersendiri.
 
-[Galeri halaman](docs/screenshots/README.md) · [Jalankan di komputer sendiri](docs/DEVELOPMENT_GUIDE.md) · [Hasil QA](docs/release/LOCAL_QA.md) · [Panduan repositori](docs/README.md)
+[Galeri halaman](docs/screenshots/README.md) · [Rencana dan QA tampilan baru](docs/REDESIGN.md) · [Jalankan di komputer sendiri](docs/DEVELOPMENT_GUIDE.md) · [QA platform](docs/release/LOCAL_QA.md) · [Panduan repositori](docs/README.md)
 
-[![Beranda Warkop Ya’reh dengan ilustrasi secangkir kopi, pilihan cabang dan tautan rute](docs/screenshots/web/home-desktop.png)](docs/screenshots/web/home-desktop.png)
+[![Beranda dengan papan nama Jetis Kulon pada malam hari, foto meja 8 dan rute dua cabang](docs/screenshots/web/home-desktop.png)](docs/screenshots/web/home-desktop.png)
 
 > [!IMPORTANT]
 > **Transaksi publik tetap mati.** Gambar portal, keranjang dan pesanan berasal dari simulasi lokal. Nama produk, harga, akun, stok dan penjualan di sana hanya data uji. Lihat [syarat pembukaan layanan](docs/phase-completion/OWNER_DATA_CHECKLIST.md).
@@ -20,7 +20,9 @@ Dua tempat ngopi 24 jam di Surabaya. Pengunjung bisa memilih Jetis Kulon atau Pr
 | Jetis Kulon | Jl. Raya Jetis Kulon I No.38, Wonokromo | [MPVJ+2G](https://www.google.com/maps/search/?api=1&query=MPVJ%2B2G%20Wonokromo%2C%20Surabaya%2C%20Jawa%20Timur) |
 | Prapen | Jl. Raya Prapen No.39, Tenggilis Mejoyo | [MQM3+XJ](https://www.google.com/maps/search/?api=1&query=MQM3%2BXJ%20Prapen%2C%20Surabaya%2C%20Jawa%20Timur) |
 
-[Catatan verifikasi cabang](docs/business/BUSINESS_TRUTH.md) bertanggal 17 September 2026. Hanya Prapen yang memiliki nomor telepon terverifikasi. Kisaran pengeluaran per kunjungan tidak menentukan harga produk. Ilustrasi cangkir di beranda merupakan gambar orisinal untuk situs.
+Dari halaman cabang, pilih **Bagikan lokasi** untuk membuka pilihan berbagi perangkat. Jika fitur itu tidak tersedia, situs menawarkan tautan peta untuk disalin. Nomor telepon terverifikasi dan [Instagram Prapen](https://www.instagram.com/warkopyareh2prapen/) hanya ditampilkan pada informasi Prapen.
+
+Kedua foto di [galeri](docs/screenshots/web/gallery-desktop.png) berasal dari Jetis Kulon. Buka foto, gunakan panah untuk berpindah, lalu tekan Escape atau tombol tutup. Ilustrasi cangkir orisinal ada di [Tentang](docs/screenshots/web/about-desktop.png). [Catatan verifikasi cabang](docs/business/BUSINESS_TRUTH.md) membedakan kisaran pengeluaran dari harga per produk.
 
 ## Portal staf
 

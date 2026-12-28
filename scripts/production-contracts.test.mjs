@@ -1,11 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { profileEnvironment, flags } from './profile.mjs';
 import { deploymentTargets, verifyResponse } from './verify-deployment.mjs';
+
+test('Jetis public files match the reviewed crop and metadata-free web copies', () => {
+  const directory = new URL('../apps/web/public/jetis/', import.meta.url);
+  // Review the framing, permission and metadata before changing this list.
+  const approved = {
+    'papan-jetis.webp': 'a5d68bfe067caf71d5f0b55c94dfcd3efcff1ee6191a5c3a7fa4bd425aa4bf6c',
+    'sofa-8.webp': 'ca2ce3337fb19a15d3a3cacb8da4f6beda6819a08381312c2a8e6486b0a7cc4f',
+  };
+  assert.deepEqual(readdirSync(directory).sort(), Object.keys(approved));
+  for (const [name, digest] of Object.entries(approved)) {
+    const bytes = readFileSync(new URL(name, directory));
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), digest, name);
+  }
+});
 
 const keys = ['NEXT_PUBLIC_TEST_CATALOG', 'NEXT_PUBLIC_API_URL', 'DATABASE_URL', 'VERCEL', 'VERCEL_ENV', 'RELEASE_SHA'];
 async function configWith(env) {

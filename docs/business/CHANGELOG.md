@@ -4,6 +4,10 @@ All notable changes to the business domain model and authoritative business fact
 
 ---
 
+## 29 Desember 2026 · Materi cabang
+
+Pengguna mengizinkan publikasi foto depan dan sofa meja 8 untuk Jetis Kulon. Video hanya untuk referensi. Tautan Instagram berasal dari profil Prapen yang diberikan pengguna. Perbedaan kode pos, angka ulasan dan harga pada foto menu tidak mengubah data cabang atau katalog. Lihat [rincian sumber dan batas penggunaan](../REDESIGN.md).
+
 ## [Reality Rebuild Phase 0 - Baseline] - 2026-09-17
 
 ### Established

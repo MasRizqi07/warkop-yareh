@@ -22,7 +22,7 @@ const customerPaths = [...routes, '/login', '/register', '/otp'];
 // The Docker preview uses a fresh database containing verified branches only.
 // Keep this probe independent of the intercepted discovery scenarios below.
 if (process.env.E2E_PUBLIC_API === '1') {
-  test('Docker preview shows both empty catalogs and the unpublished gallery', async ({ page }) => {
+  test('Docker preview shows both empty catalogs and the approved Jetis photos', async ({ page }) => {
     const errors: string[] = [];
     const catalogs: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -40,8 +40,10 @@ if (process.env.E2E_PUBLIC_API === '1') {
     await expect(page.getByText('Menu Jetis Kulon belum diterbitkan.')).toBeVisible();
     expect(catalogs).toEqual(['prapen', 'jetis-kulon']);
     await expect(page.locator('a[href="/cart"],a[href="/checkout"]')).toHaveCount(0);
+    const request = page.waitForResponse('**/reality/gallery/public');
     await page.goto('/gallery');
-    await expect(page.getByText(/Belum ada foto/)).toBeVisible();
+    expect((await (await request).json()).data).toEqual([]);
+    await expect(page.locator('.photo-grid figure')).toHaveCount(2);
     expect(errors).toEqual([]);
   });
 }
@@ -76,7 +78,7 @@ for (const path of customerPaths) {
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
       await expect(page.locator('main h1')).toBeVisible();
       if (path === '/menu') await expect(page.getByText(/belum diterbitkan/)).toBeVisible();
-      if (path === '/gallery') await expect(page.getByText(/Belum ada foto/)).toBeVisible();
+      if (path === '/gallery') await expect(page.locator('.photo-grid figure')).toHaveCount(2);
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       if (theme === 'light' && browserName === 'chromium') {
         const metrics = await page.evaluate(() => {
@@ -109,6 +111,14 @@ for (const path of customerPaths) {
           (theme === 'light' || path === '/')
         ) {
           const name = (path.split('/').pop() || 'home') + (theme === 'dark' ? '-dark' : '');
+          await page.locator('main img:visible').evaluateAll(async (images) => {
+            await Promise.all(
+              images.map(async (image) => {
+                (image as HTMLImageElement).loading = 'eager';
+                await (image as HTMLImageElement).decode();
+              }),
+            );
+          });
           await page.screenshot({
             path: resolve('docs/screenshots/web', name + (width === 390 ? '-mobile' : '-desktop') + '.png'),
             fullPage: width !== 390,
@@ -129,6 +139,113 @@ for (const path of customerPaths) {
     expect(errors).toEqual([]);
   });
 }
+
+test('Jetis photo controls, dialog keyboard navigation and focus return', async ({ page }) => {
+  await mockDiscovery(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Foto berikutnya' }).click();
+  const open = page.getByRole('button', { name: 'Perbesar foto Meja nomor 8' });
+  await expect(open).toBeVisible();
+  await open.click();
+  const viewer = page.getByRole('dialog');
+  await expect(viewer).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(viewer.getByText('Papan nama · Jetis Kulon')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(viewer).not.toBeVisible();
+  await expect(page.getByRole('button', { name: 'Perbesar foto Papan nama' })).toBeFocused();
+  await page.getByRole('button', { name: 'Tampilkan foto Meja nomor 8' }).click();
+  await expect(open).toBeVisible();
+});
+
+test('enlarged table photo keeps controls reachable in both orientations', async ({ page, browserName }) => {
+  await mockDiscovery(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/gallery', { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Perbesar foto Meja nomor 8' }).click();
+  const viewer = page.getByRole('dialog');
+  await viewer.locator('img').evaluate((img: HTMLImageElement) => img.decode());
+  for (const [width, height] of [
+    [1280, 900],
+    [390, 844],
+    [568, 320],
+    [320, 568],
+  ]) {
+    await page.setViewportSize({ width, height });
+    for (const button of await viewer.getByRole('button').all()) {
+      await expect(button).toBeInViewport({ ratio: 1 });
+    }
+    if (process.env.CAPTURE_DOCS === '1' && browserName === 'chromium' && [1280, 390].includes(width)) {
+      const device = width === 390 ? 'mobile' : 'desktop';
+      await page.screenshot({ path: resolve('docs/screenshots/web/viewer-' + device + '.png') });
+    }
+  }
+  await viewer.getByRole('button', { name: 'Tutup foto' }).click();
+  await expect(viewer).not.toBeVisible();
+});
+
+test('gallery keeps approved Jetis photos available during an API outage', async ({ page }) => {
+  await mockDiscovery(page);
+  await page.route('**/reality/gallery/public', (route) => route.abort(), { times: 1 });
+  await page.goto('/gallery');
+  await expect(page.getByText('Foto tambahan belum bisa dimuat.')).toBeVisible();
+  await page.getByRole('button', { name: 'Perbesar foto Papan nama' }).click();
+  const viewer = page.getByRole('dialog');
+  await viewer.getByRole('button', { name: 'Foto berikutnya' }).click();
+  await expect(viewer.getByText('Meja nomor 8 · Jetis Kulon')).toBeVisible();
+  await viewer.getByRole('button', { name: 'Tutup foto' }).click();
+  await page.getByRole('button', { name: 'Coba lagi' }).click();
+  await expect(page.getByText('Foto tambahan belum bisa dimuat.')).toHaveCount(0);
+  await expect(page.locator('.photo-grid figure')).toHaveCount(2);
+});
+
+test('Prapen social and phone links never appear as Jetis contact options', async ({ page }) => {
+  await mockDiscovery(page);
+  const social = page.locator('main a[href*="instagram.com"]');
+  for (const path of ['/contact', '/outlets/prapen', '/menu?cabang=prapen']) {
+    await page.goto(path);
+    await expect(social).toHaveAttribute('href', 'https://www.instagram.com/warkopyareh2prapen/');
+    await expect(page.locator('main a[href^="tel:"]')).toHaveAttribute('href', 'tel:0821-3735-4606');
+  }
+  await page.getByRole('button', { name: 'Jetis Kulon' }).click();
+  await expect(page.getByText('Menu Jetis Kulon belum diterbitkan.')).toBeVisible();
+  await expect(social).toHaveCount(0);
+  await page.goto('/outlets/jetis-kulon');
+  await expect(social).toHaveCount(0);
+  await expect(page.locator('main a[href^="tel:"]')).toHaveCount(0);
+  await expect(page.locator('.photo-grid figure')).toHaveCount(2);
+});
+
+test('share the selected outlet map or expose a manual copy when unavailable', async ({ page }) => {
+  await mockDiscovery(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: async (data: ShareData) => {
+        document.documentElement.dataset.sharedUrl = data.url;
+      },
+    });
+  });
+  const share = page.getByRole('button', { name: 'Bagikan lokasi' });
+  const map = page.getByRole('link', { name: 'Petunjuk Arah Google Maps' });
+  const destinations = new Set<string>();
+  for (const slug of ['jetis-kulon', 'prapen']) {
+    await page.goto('/outlets/' + slug, { waitUntil: 'networkidle' });
+    const url = await map.getAttribute('href');
+    expect(url).toBeTruthy();
+    await share.click();
+    await expect(page.locator('html')).toHaveAttribute('data-shared-url', url!);
+    destinations.add(url!);
+  }
+  expect(destinations.size).toBe(2);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'share', { value: undefined });
+    Object.defineProperty(navigator, 'clipboard', { value: undefined });
+  });
+  await share.click();
+  await expect(page.getByLabel('Tautan lokasi')).toHaveValue((await map.getAttribute('href'))!);
+});
 
 test('keyboard and touch navigation, branch selection and address copy', async ({ page, browserName }) => {
   const { catalogs, writes } = await mockDiscovery(page);

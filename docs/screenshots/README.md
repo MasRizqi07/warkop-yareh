@@ -8,17 +8,18 @@ Gambar diambil langsung dari Chromium lokal. Klik nama halaman untuk membuka ver
 
 ## Situs dan akses akun
 
-Lebar desktop 1280 px. Pratinjau ponsel memperlihatkan area layar 390 × 844 px, termasuk navigasi tetap. Dua cabang mengikuti data di repositori. API pengujian mengembalikan menu dan galeri kosong untuk memperlihatkan kondisi saat belum ada publikasi.
+Lebar desktop 1280 px. Pratinjau ponsel memperlihatkan area layar 390 × 844 px, termasuk navigasi tetap. Saat pengambilan gambar, API uji mengembalikan katalog kosong dan tidak memasok foto tambahan. Dua [foto Jetis Kulon yang disetujui](../REDESIGN.md) tersedia langsung di situs.
 
 | Desktop | Ponsel | Tampilan |
 |---|---|---|
 | [Beranda](web/home-desktop.png) | [Ponsel](web/home-mobile.png) | Pilih cabang atau buka menu |
 | [Beranda malam](web/home-dark-desktop.png) | [Ponsel](web/home-dark-mobile.png) | Tema tersimpan setelah muat ulang |
 | [Daftar cabang](web/outlets-desktop.png) | [Ponsel](web/outlets-mobile.png) | Bandingkan alamat dan buka menu cabang |
-| [Jetis Kulon](web/jetis-kulon-desktop.png) | [Ponsel](web/jetis-kulon-mobile.png) | Salin alamat atau buka peta |
-| [Prapen](web/prapen-desktop.png) | [Ponsel](web/prapen-mobile.png) | Buka peta atau telepon cabang |
+| [Jetis Kulon](web/jetis-kulon-desktop.png) | [Ponsel](web/jetis-kulon-mobile.png) | Salin alamat, bagikan lokasi dan lihat foto |
+| [Prapen](web/prapen-desktop.png) | [Ponsel](web/prapen-mobile.png) | Bagikan lokasi, telepon atau buka Instagram Prapen |
 | [Menu](web/menu-desktop.png) | [Ponsel](web/menu-mobile.png) | Menu cabang belum terbit |
-| [Galeri](web/gallery-desktop.png) | [Ponsel](web/gallery-mobile.png) | Belum ada foto berizin dalam data uji |
+| [Galeri](web/gallery-desktop.png) | [Ponsel](web/gallery-mobile.png) | Perbesar foto papan nama dan meja 8 Jetis Kulon |
+| [Foto diperbesar](web/viewer-desktop.png) | [Ponsel](web/viewer-mobile.png) | Lihat meja 8, ganti foto dan tutup dengan Escape |
 | [Kontak](web/contact-desktop.png) | [Ponsel](web/contact-mobile.png) | Nomor telepon hanya untuk Prapen |
 | [Tentang](web/about-desktop.png) | [Ponsel](web/about-mobile.png) | Lokasi dan layanan cabang |
 | [Masuk](web/login-desktop.png) | [Ponsel](web/login-mobile.png) | Email dan kata sandi |

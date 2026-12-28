@@ -12,6 +12,10 @@ coverage
 **/coverage
 test-results
 docs/screenshots
+/*.webp
+/*.png
+/*.mp4
+evidence-raw
 **/*.tsbuildinfo
 *.log
 .env

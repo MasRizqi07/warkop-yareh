@@ -12,6 +12,7 @@
 |---|---|---|
 | Alamat, peta, tema, metadata | [Papan](src/components/BranchBoard.tsx) dan [SEO](src/lib/seo.ts) | [Situs publik](e2e/public.e2e.ts) |
 | Katalog dan galeri | [Kueri cabang](src/features/catalog/catalog.hooks.ts) dan [foto](src/features/catalog/gallery.api.ts) | [Penemuan cabang](e2e/discovery.e2e.ts) |
+| Kunjungan | [Foto Jetis](src/components/JetisPhotos.tsx), [berbagi lokasi](src/components/CopyAddress.tsx) dan [Instagram Prapen](src/components/PrapenInstagram.tsx) | [Izin dan tes tampilan](../../docs/REDESIGN.md) |
 | Login, OTP, pendaftaran | [Formulir akun](src/features/account/access-form.tsx) dan [pemulihan sesi](src/components/auth/session-bootstrap.tsx) | [Tes akun dan pesanan](e2e/commerce.e2e.ts) |
 | Keranjang dan pembayaran | [Kemampuan](src/lib/feature-flags.ts) dan [API pemesanan](src/features/orders/orders.api.ts) | [Skenario simulasi](e2e/commerce.e2e.ts) |
 
